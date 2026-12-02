@@ -35,7 +35,9 @@ export default function App() {
                 ? t('status.thinking')
                 : hermes.status.kind === 'reviewing'
                   ? t('status.reviewing', { what: t(hermes.status.label) })
-                  : t('status.idle')}
+                  : hermes.status.kind === 'cron'
+                    ? t('status.cronRunning', { name: hermes.status.name })
+                    : t('status.idle')}
             </div>
           </div>
         </div>
@@ -56,7 +58,17 @@ export default function App() {
         {hermes.status.kind !== 'loading' && tab === 'chat' && <ChatView hermes={hermes} />}
         {hermes.status.kind !== 'loading' && tab === 'skills' && <SkillsView api={layla} />}
         {hermes.status.kind !== 'loading' && tab === 'memory' && <MemoryView api={layla} />}
-        {hermes.status.kind !== 'loading' && tab === 'status' && <StatusView api={layla} appVersion={hermes.appVersion} toolsOk={hermes.toolsOk} />}
+        {hermes.status.kind !== 'loading' && tab === 'status' && <StatusView
+            api={layla}
+            appVersion={hermes.appVersion}
+            toolsOk={hermes.toolsOk}
+            onRunCron={() => void hermes.runCronTick()}
+            activity={hermes.status.kind}
+            onOpenSession={(id) => {
+              setTab('chat')
+              void hermes.switchTo(id)
+            }}
+          />}
       </main>
 
       <nav className="tabs">
@@ -131,7 +143,7 @@ function ChatView({ hermes }: { hermes: ReturnType<typeof useHermes> }) {
             }
           }}
         />
-        {busy || hermes.status.kind === 'reviewing' ? (
+        {busy || hermes.status.kind === 'reviewing' || hermes.status.kind === 'cron' ? (
           <button className="send stop" onClick={hermes.stop} aria-label={t('aria.stop')}>
             ■
           </button>

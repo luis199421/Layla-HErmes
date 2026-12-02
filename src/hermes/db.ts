@@ -90,8 +90,24 @@ const SCHEMA = [
    )`,
 ]
 
+// Columns added after the first release. SQLite has no "ADD COLUMN IF NOT EXISTS", so each
+// ALTER runs once and the "duplicate column" error on later launches is ignored.
+const ADDED_COLUMNS = [
+  'ALTER TABLE cron_jobs ADD COLUMN running_until INTEGER',
+  'ALTER TABLE cron_jobs ADD COLUMN fail_count INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE cron_jobs ADD COLUMN last_session_id INTEGER',
+  'ALTER TABLE cron_jobs ADD COLUMN notification_id TEXT',
+]
+
 export async function migrate(api: Api) {
   for (const statement of SCHEMA) await exec(api, statement)
+  for (const statement of ADDED_COLUMNS) {
+    try {
+      await exec(api, statement)
+    } catch {
+      // Column already exists.
+    }
+  }
 }
 
 // --- files (the ~/.hermes tree) ---

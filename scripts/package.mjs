@@ -11,6 +11,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { buildTaskJs } from './task-loader.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -20,45 +21,7 @@ const SITE_URL = 'https://luis199421.github.io/Layla-HErmes/'
 const appHtml = readFileSync(join(root, 'dist/app/index.html'), 'utf8')
 const taskCore = readFileSync(join(root, 'dist/task/task-core.js'), 'utf8')
 
-const loader = `
-// Self-updating loader: run the newest published task code, else the bundled copy above.
-;(async () => {
-  const bundled = globalThis.__hermesTaskCore
-  let run = bundled
-  let source = 'bundled'
-  try {
-    const response = await fetch(${JSON.stringify(SITE_URL)} + 'task-core.js?t=' + Date.now(), {
-      signal: AbortSignal.timeout(20000),
-    })
-    if (response.ok) {
-      ;(0, eval)(await response.text())
-      if (typeof globalThis.__hermesTaskCore === 'function' && globalThis.__hermesTaskCore !== bundled) {
-        run = globalThis.__hermesTaskCore
-        source = 'remote'
-      }
-    } else {
-      console.warn('Update server answered ' + response.status + '; using bundled task code.')
-    }
-  } catch (error) {
-    console.warn('Using bundled task code: ' + (error && error.message ? error.message : error))
-    globalThis.__hermesTaskCore = bundled
-  }
-  try {
-    return await run(layla, source)
-  } catch (error) {
-    if (run === bundled) throw error
-    console.warn('Downloaded task code failed (' + (error && error.message) + '); retrying with bundled code.')
-    return await bundled(layla, 'bundled')
-  }
-})();
-`
-
-const taskJs =
-  `// Hermes Agent for Layla ${pkg.version} — background task.\n` +
-  `// Ported from NousResearch/hermes-agent (MIT). Source: https://github.com/luis199421/Layla-HErmes\n` +
-  taskCore.trim() +
-  '\n' +
-  loader
+const taskJs = buildTaskJs(taskCore, pkg.version)
 
 const appJson = {
   title: 'Hermes Agent',
@@ -113,4 +76,5 @@ writeFileSync(join(downloads, 'hermes.html'), appHtml)
 copyFileSync(join(site, 'hermes-offline.zip'), join(downloads, 'hermes-offline.zip'))
 copyFileSync(join(site, 'hermes-auto-update.zip'), join(downloads, 'hermes-auto-update.zip'))
 copyFileSync(join(site, 'version.json'), join(downloads, 'version.json'))
+writeFileSync(join(downloads, 'task-core.js'), taskCore)
 console.log(`Packaged Hermes ${pkg.version} into ${site}`)

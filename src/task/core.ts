@@ -4,62 +4,18 @@
 //
 // Each run: fire due cron jobs, finish reviews the app could not run, run the curator when
 // due, and check for updates.
-import { migrate, getSetting, logActivity, readFile, setSetting, type Api } from '../hermes/db.ts'
-import { loadSettings, runConversation } from '../hermes/agent.ts'
-import { dueJobs, markRun } from '../hermes/cron.ts'
+import { migrate, getSetting, logActivity, setSetting, type Api } from '../hermes/db.ts'
+import { runDueCronJobs } from '../hermes/cronRunner.ts'
 import { applyAutomaticTransitions, shouldRunCurator } from '../hermes/curator.ts'
-import { MemoryStore } from '../hermes/memory.ts'
 import { runBackgroundReview } from '../hermes/review.ts'
-import { createSession, listSessions, saveSession, type ChatMsg } from '../hermes/sessions.ts'
+import { listSessions, saveSession } from '../hermes/sessions.ts'
 import { APP_VERSION, checkAppUpdate, checkModelReleases } from '../hermes/updates.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
 
 const HOUR = 3_600_000
 
 async function runCronJobs(api: Api, log: string[]) {
-  const jobs = await dueJobs(api)
-  const settings = await loadSettings(api)
-  for (const job of jobs.slice(0, 3)) {
-    try {
-      const session = await createSession(api, 'cron', `⏰ ${job.name ?? job.prompt.slice(0, 50)}`)
-      const memory = await new MemoryStore(api).load()
-      const skillText: string[] = []
-      for (const name of job.skills) {
-        const content = await readFile(api, `skills/${name}/SKILL.md`)
-        if (content) skillText.push(`[Skill '${name}' loaded for this job]\n${content}`)
-      }
-      const user: ChatMsg = {
-        role: 'user',
-        content:
-          `[Scheduled job "${job.name ?? job.id}" — you are running unattended; nobody can answer questions. ` +
-          `Your final reply is delivered to the user as-is.]\n\n` +
-          [...skillText, job.prompt].join('\n\n'),
-      }
-      session.messages.push(user)
-      const result = await runConversation({
-        api,
-        memory,
-        history: session.messages,
-        state: session.state,
-        sessionId: session.id,
-        startedAt: session.created_at,
-        maxIterations: Math.min(settings.maxIterations, 8),
-        countNudges: false,
-      })
-      session.messages.push(...result.added)
-      await saveSession(api, session)
-      const output = result.finalText.trim() || '(no output)'
-      await markRun(api, job, 'ok', output)
-      await api.utils.scheduleNotification({
-        message: `${job.name ?? 'Hermes'}: ${output.slice(0, 180)}`,
-        timestamp: Date.now() + 3000,
-      })
-      log.push(`cron ${job.id}: ok`)
-    } catch (error) {
-      await markRun(api, job, 'error', String(error))
-      log.push(`cron ${job.id}: ${String(error)}`)
-    }
-  }
+  for (const r of await runDueCronJobs(api, { max: 3 })) log.push(`cron ${r.job.id}: ${r.status}`)
 }
 
 /** Reviews the app flagged as due but could not finish (Layla closed, user interrupted). */

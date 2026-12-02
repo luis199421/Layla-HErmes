@@ -57,16 +57,29 @@ export async function makeFakeApi(responder: Responder = () => ({ content: 'ok' 
     }
   }
 
+  const cancelled: string[] = []
   const api = {
     db: { executeSql },
-    chat: { completions: { stream } },
+    chat: {
+      completions: {
+        stream,
+        create: async (params: Parameters<typeof stream>[0]) => {
+          if ((params as { signal?: AbortSignal }).signal?.aborted) throw new Error('aborted')
+          return stream(params).finalChatCompletion()
+        },
+      },
+    },
     utils: {
       scheduleNotification: async (n: { message: string; timestamp: number }) => {
         notifications.push(n)
         return { id: String(notifications.length), ...n, icon: null }
       },
+      cancelScheduledNotification: async (id: string) => {
+        cancelled.push(id)
+        return { id }
+      },
     },
   } as unknown as Api
 
-  return { api, db, notifications, requests }
+  return { api, db, notifications, requests, cancelled }
 }

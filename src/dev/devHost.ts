@@ -40,6 +40,10 @@ export async function installDevHost() {
       const last = messages.at(-1)
       const text = String(last?.content ?? '')
       if (last?.role === 'tool') return 'Hecho. ¿Algo más?'
+      if (text.startsWith('[Scheduled job')) return '¡Hora de beber agua! 💧'
+      if (/recu[eé]rdame|remind me/i.test(text) && tools.includes('cronjob_manage')) {
+        return mockToolCall('cronjob_manage', { action: 'create', name: 'Agua', prompt: 'Recuérdale al usuario beber agua', schedule: 'cada 2 horas' })
+      }
       if (text.startsWith('Review the conversation above') && tools.includes('skill_manage')) {
         return mockToolCall('skill_manage', { operations: [{ action: 'create', name: 'plan-meals', content: SKILL }] })
       }

@@ -208,16 +208,24 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
 
     const draft: ChatMsg = { role: 'assistant', content: '' }
     added.push(draft)
-    const stream = api.chat.completions.stream({ messages, ...(offerTools ? { tools } : {}), signal })
-    stream.on('content', (_d: string, snapshot: string) => {
-      draft.content = snapshot
-      onProgress?.([...added])
-    })
-    stream.on('reasoning', (_d: string, snapshot: string) => {
-      draft.reasoning = snapshot
-      onProgress?.([...added])
-    })
-    const completion = await stream.finalChatCompletion()
+    const request = { messages, ...(offerTools ? { tools } : {}), signal }
+    let completion
+    if (onProgress) {
+      const stream = api.chat.completions.stream(request)
+      stream.on('content', (_d: string, snapshot: string) => {
+        draft.content = snapshot
+        onProgress([...added])
+      })
+      stream.on('reasoning', (_d: string, snapshot: string) => {
+        draft.reasoning = snapshot
+        onProgress([...added])
+      })
+      completion = await stream.finalChatCompletion()
+    } else {
+      // Nobody is watching (background task, cron, review without UI): the SDK recommends
+      // non-streaming completions for headless runs.
+      completion = await api.chat.completions.create(request)
+    }
     const message = completion.choices[0]?.message
     draft.content = message?.content ?? draft.content
     if (message?.reasoning) draft.reasoning = message.reasoning

@@ -81,7 +81,13 @@ export async function runJavaScript(code: string, input: unknown = null, timeout
         worker.onerror = (e) => {
           clearTimeout(timer)
           worker.terminate()
-          resolve({ success: false, error: e.message || 'Worker error', logs: [] })
+          // A Worker that cannot even start (blocked by the WebView) has no message yet:
+          // run the code in-process instead of failing the tool call.
+          if (!e.message || /script|load|security|denied|not allowed/i.test(e.message)) {
+            resolve(runInProcess(code, input, timeoutMs))
+          } else {
+            resolve({ success: false, error: e.message, logs: [] })
+          }
         }
         worker.postMessage({ code, input })
       })

@@ -9,6 +9,9 @@ import { MemoryStore } from '../hermes/memory.ts'
 import { runBackgroundReview } from '../hermes/review.ts'
 import { createSession, getSession, latestSession, saveSession, type ChatMsg, type Session } from '../hermes/sessions.ts'
 import { phoneLocale, resolveLang, setLang, t, type Key } from '../i18n.ts'
+import { dueJobs } from '../hermes/cron.ts'
+import { runCronJob } from '../hermes/cronRunner.ts'
+import { ensureBackgroundTask } from './backgroundTask.ts'
 
 export const layla = new LaylaSDK()
 
@@ -17,6 +20,7 @@ export type Status =
   | { kind: 'idle' }
   | { kind: 'thinking' }
   | { kind: 'reviewing'; label: Key }
+  | { kind: 'cron'; name: string }
   | { kind: 'error'; message: string }
 
 export function useHermes() {
@@ -28,6 +32,8 @@ export function useHermes() {
   const memoryRef = useRef<MemoryStore | null>(null)
   const turnAbort = useRef<AbortController | null>(null)
   const reviewAbort = useRef<AbortController | null>(null)
+  const cronAbort = useRef<AbortController | null>(null)
+  const [ready, setReady] = useState(false)
   const sessionRef = useRef<Session | null>(null)
   // Initialise once: a second run (React StrictMode, a remount) would load a stale copy of
   // the session over the one being used.
@@ -56,6 +62,9 @@ export function useHermes() {
         const s = (await latestSession(layla)) ?? (await createSession(layla))
         await openSession(s)
         setStatus({ kind: 'idle' })
+        setReady(true)
+        // Single-file install: give Layla a task.js so cron jobs also run while Hermes is closed.
+        void ensureBackgroundTask(layla)
         // Daily: refresh skills installed from GitHub (network only, does not use the model).
         const last = Number(await getSetting(layla, 'hub.checked_at')) || 0
         if (Date.now() - last > 24 * 3_600_000) {
@@ -119,6 +128,7 @@ export function useHermes() {
       if (!s || !text.trim() || turnAbort.current) return
       // cancel_background_review_for_live_turn: the user's turn wins the single on-device model.
       reviewAbort.current?.abort()
+      cronAbort.current?.abort()
       const settings = await loadSettings(layla)
       const content = await expandSlashSkill(layla, text.trim(), s.state)
       s.messages.push({ role: 'user', content, ...(content !== text.trim() ? { summary: text.trim() } : {}) })
@@ -170,7 +180,60 @@ export function useHermes() {
   const stop = useCallback(() => {
     turnAbort.current?.abort()
     reviewAbort.current?.abort()
+    cronAbort.current?.abort()
   }, [])
+
+  // Cron while the app is open: when Hermes is free, run one due job at a time. Jobs that
+  // came due while Layla was closed catch up here on launch. The background task does the
+  // same when the app is closed; a lease in the database keeps them from running a job twice.
+  const cronBusy = useRef(false)
+  const runCronTick = useCallback(async () => {
+    if (cronBusy.current || turnAbort.current || reviewAbort.current) return
+    cronBusy.current = true
+    try {
+      const [job] = await dueJobs(layla)
+      if (!job || turnAbort.current || reviewAbort.current) return
+      const controller = new AbortController()
+      cronAbort.current = controller
+      const name = job.name ?? job.prompt.slice(0, 40)
+      setStatus({ kind: 'cron', name })
+      const visible = document.visibilityState === 'visible'
+      const result = await runCronJob(layla, job, { signal: controller.signal, notify: !visible })
+      if (result.status === 'ok' || result.status === 'error') {
+        const current = sessionRef.current
+        if (current && visible) {
+          current.messages.push({
+            role: 'assistant',
+            hidden: true,
+            content: `${t('cron.delivered', { name })}\n${result.output}`,
+          })
+          await persist(current)
+        }
+      }
+    } catch (error) {
+      console.warn('Cron tick failed:', error)
+    } finally {
+      cronAbort.current = null
+      cronBusy.current = false
+      setStatus((st) => (st.kind === 'cron' ? { kind: 'idle' } : st))
+    }
+  }, [persist])
+
+  useEffect(() => {
+    if (!ready) return
+    // runCronTick is async: its setState calls happen after awaits.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void runCronTick()
+    const timer = setInterval(() => void runCronTick(), 30_000)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void runCronTick()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [ready, runCronTick])
 
   /**
    * Port addition, to make Hermes more self-improving on a phone where chats are short:
@@ -218,5 +281,5 @@ export function useHermes() {
     return () => document.removeEventListener('visibilitychange', onHide)
   }, [markEnded])
 
-  return { session, draft, status, appVersion, toolsOk, send, stop, newChat, switchTo }
+  return { session, draft, status, appVersion, toolsOk, send, stop, newChat, switchTo, runCronTick }
 }

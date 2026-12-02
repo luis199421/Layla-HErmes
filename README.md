@@ -27,6 +27,23 @@ La interfaz está en **español, inglés, portugués, francés, alemán, italian
 Los prompts se toman **directamente del código de Nous Research** (`src/hermes/upstream.json`,
 generado por `scripts/sync_upstream.py`).
 
+## Tareas programadas (cron)
+
+Pídele a Hermes "recuérdame beber agua cada 2 horas" o "cada lunes a las 9 resúmeme mi semana".
+`cronjob_manage` acepta los formatos de Hermes (`in 30m`, `every 2h`, `every day 9am`,
+`every weekday 8am`, `every monday 9am`, fecha ISO) y también en español (`en 30 minutos`,
+`cada 2 horas`, `todos los días a las 9`, `de lunes a viernes a las 8`, `cada lunes 9:00`).
+
+- **A la hora exacta** suena una notificación, aunque Layla esté cerrada.
+- **Con Hermes abierto**, la app ejecuta las tareas vencidas cuando está libre (y las atrasadas al abrirse),
+  muestra el resultado en el chat y lo guarda como conversación ("Ver resultado" en Estado).
+- **Con Hermes cerrado**, la tarea en segundo plano de Layla (`task.js`) las ejecuta y envía el resultado como
+  notificación. La instalación con zip trae `task.js`; la instalación con `hermes.html` lo instala sola.
+- Un candado en la base de datos evita que la app y la tarea de fondo ejecuten la misma tarea dos veces.
+  Si interrumpes una ejecución, la tarea vuelve a quedar pendiente; si una tarea única falla, se reintenta
+  3 veces cada 15 minutos.
+- Las ejecuciones de cron no pueden crear más tareas cron ni instalar skills.
+
 ## Cómo se actualiza solo
 
 0. **La versión HTML** (`downloads/hermes.html`): al abrirse consulta `downloads/version.json` en GitHub; si hay

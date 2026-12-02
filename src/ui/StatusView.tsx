@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { exec, getSetting, recentActivity, readFile, setSetting, sql, type Activity, type Api } from '../hermes/db.ts'
+import { getSetting, recentActivity, readFile, setSetting, sql, type Activity, type Api } from '../hermes/db.ts'
 import { DEFAULTS } from '../hermes/agent.ts'
-import { listJobs, type CronJob } from '../hermes/cron.ts'
+import { cronjobTool, listJobs, type CronJob } from '../hermes/cron.ts'
+import { backgroundTaskState, type TaskInstallState } from './backgroundTask.ts'
 import { MemoryStore } from '../hermes/memory.ts'
 import { prompt, UPSTREAM_COMMIT } from '../hermes/prompts.ts'
 import { APP_VERSION, SITE_URL, checkModelReleases } from '../hermes/updates.ts'
@@ -18,6 +19,7 @@ const ACTIVITY_ICON: Record<string, string> = {
   skill_deleted: '🗑',
   curator: '🧹',
   cron_created: '⏰',
+  cron_run: '⏱️',
   update: '🔄',
   model: '🤖',
   task: '🌙',
@@ -41,7 +43,16 @@ async function learningStats(api: Api): Promise<Stats> {
   }
 }
 
-export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion: string | null; toolsOk: boolean }) {
+export function StatusView(props: {
+  api: Api
+  appVersion: string | null
+  toolsOk: boolean
+  onRunCron: () => void
+  onOpenSession: (id: number) => void
+  /** Hermes' current activity; the view reloads whenever it changes (a cron run or review finished). */
+  activity: string
+}) {
+  const { api, appVersion, toolsOk } = props
   const t = useT()
   const [activity, setActivity] = useState<Activity[]>([])
   const [jobs, setJobs] = useState<CronJob[]>([])
@@ -57,6 +68,7 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
   const [skillInterval, setSkillInterval] = useState(String(DEFAULTS.skillNudgeInterval))
   const [endReview, setEndReview] = useState(true)
   const [language, setLanguage] = useState('auto')
+  const [taskState, setTaskState] = useState<TaskInstallState | null>(null)
   const isAutoUpdate = typeof location !== 'undefined' && location.href.startsWith(SITE_URL)
 
   const load = useCallback(async () => {
@@ -72,12 +84,13 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
     setSkillInterval((await getSetting(api, 'skills.creation_nudge_interval')) ?? String(DEFAULTS.skillNudgeInterval))
     setEndReview((await getSetting(api, 'review.on_session_end')) !== 'false')
     setLanguage((await getSetting(api, 'ui.language')) ?? 'auto')
-  }, [api])
+    setTaskState(isAutoUpdate ? 'installed' : await backgroundTaskState(api))
+  }, [api, isAutoUpdate])
   useEffect(() => {
     // load() is async: its setState calls happen after awaits, not synchronously in the effect.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load()
-  }, [load])
+  }, [load, props.activity])
 
   const checkNow = async () => {
     setChecking(true)
@@ -135,9 +148,19 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
           <span>{isAutoUpdate ? t('status.updatePages') : t('status.updateOpen')}</span>
           <span>{t('status.task')}</span>
           <span>
-            {taskRun
-              ? `${new Date(taskRun.at).toLocaleString()} (${taskRun.source === 'remote' ? t('status.taskRemote') : t('status.taskBundled')})`
-              : t('status.taskNever')}
+            {taskState === 'installed'
+              ? t('bg.installed')
+              : taskState === 'unavailable'
+                ? t('bg.notInstalled')
+                : taskState === 'installing'
+                  ? t('bg.installing')
+                  : '…'}
+            <br />
+            <small className="muted">
+              {taskRun
+                ? `${t('bg.lastRun', { when: new Date(taskRun.at).toLocaleString() })} (${taskRun.source === 'remote' ? t('status.taskRemote') : t('status.taskBundled')})`
+                : t('status.taskNever')}
+            </small>
           </span>
         </div>
         <button className="primary" onClick={checkNow} disabled={checking}>
@@ -174,18 +197,55 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
                 {j.last_status ? t('status.cronLast', { status: j.last_status }) : ''}
               </small>
             </div>
-            <button
-              className="ghost small"
-              aria-label={t('status.cronDelete')}
-              onClick={async () => {
-                await exec(api, 'DELETE FROM cron_jobs WHERE id = ?', [j.id])
-                void load()
-              }}
-            >
-              🗑
-            </button>
+            <span className="entry-actions">
+              <button
+                className="ghost small"
+                aria-label={t('status.cronRunNow')}
+                title={t('status.cronRunNow')}
+                onClick={async () => {
+                  await cronjobTool(api, { action: 'run', job_id: j.id })
+                  props.onRunCron()
+                  setTimeout(() => void load(), 500)
+                }}
+              >
+                ▶️
+              </button>
+              <button
+                className="ghost small"
+                aria-label={j.paused ? t('status.cronResume') : t('status.cronPause')}
+                title={j.paused ? t('status.cronResume') : t('status.cronPause')}
+                onClick={async () => {
+                  await cronjobTool(api, { action: j.paused ? 'resume' : 'pause', job_id: j.id })
+                  void load()
+                }}
+              >
+                {j.paused ? '⏵' : '⏸'}
+              </button>
+              <button
+                className="ghost small"
+                aria-label={t('status.cronDelete')}
+                title={t('status.cronDelete')}
+                onClick={async () => {
+                  await cronjobTool(api, { action: 'remove', job_id: j.id })
+                  void load()
+                }}
+              >
+                🗑
+              </button>
+            </span>
           </div>
         ))}
+        {jobs.some((j) => j.last_session_id) && (
+          <div className="row wrap">
+            {jobs
+              .filter((j) => j.last_session_id)
+              .map((j) => (
+                <button key={j.id} className="chip" onClick={() => props.onOpenSession(Number(j.last_session_id))}>
+                  {t('status.cronOpen')}: {j.name ?? j.prompt.slice(0, 20)}
+                </button>
+              ))}
+          </div>
+        )}
       </section>
 
       <section className="card">

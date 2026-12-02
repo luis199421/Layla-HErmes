@@ -142,6 +142,16 @@ const en = {
   'status.saved': 'Settings saved.',
   'status.activityTitle': 'What Hermes did by itself',
   'status.activityEmpty': 'Nothing yet.',
+  'status.cronRunning': 'running “{name}”…',
+  'cron.delivered': '⏰ {name}:',
+  'status.cronRunNow': 'Run now',
+  'status.cronOpen': 'See result',
+  'status.cronPause': 'Pause',
+  'status.cronResume': 'Resume',
+  'bg.installed': 'installed: Layla runs it periodically',
+  'bg.installing': 'installing…',
+  'bg.notInstalled': 'not available: scheduled tasks run while Hermes is open',
+  'bg.lastRun': 'last run: {when}',
 }
 
 export type Key = keyof typeof en
@@ -275,6 +285,16 @@ const es: Dict = {
   'status.saved': 'Ajustes guardados.',
   'status.activityTitle': 'Lo que Hermes ha hecho solo',
   'status.activityEmpty': 'Nada todavía.',
+  'status.cronRunning': 'ejecutando “{name}”…',
+  'cron.delivered': '⏰ {name}:',
+  'status.cronRunNow': 'Ejecutar ahora',
+  'status.cronOpen': 'Ver resultado',
+  'status.cronPause': 'Pausar',
+  'status.cronResume': 'Reanudar',
+  'bg.installed': 'instalada: Layla la ejecuta periódicamente',
+  'bg.installing': 'instalando…',
+  'bg.notInstalled': 'no disponible: las tareas programadas se ejecutan con Hermes abierto',
+  'bg.lastRun': 'última vez: {when}',
 }
 
 const pt: Dict = {
@@ -405,6 +425,16 @@ const pt: Dict = {
   'status.saved': 'Ajustes salvos.',
   'status.activityTitle': 'O que o Hermes fez sozinho',
   'status.activityEmpty': 'Nada ainda.',
+  'status.cronRunning': 'executando “{name}”…',
+  'cron.delivered': '⏰ {name}:',
+  'status.cronRunNow': 'Executar agora',
+  'status.cronOpen': 'Ver resultado',
+  'status.cronPause': 'Pausar',
+  'status.cronResume': 'Retomar',
+  'bg.installed': 'instalada: o Layla a executa periodicamente',
+  'bg.installing': 'instalando…',
+  'bg.notInstalled': 'indisponível: as tarefas agendadas rodam com o Hermes aberto',
+  'bg.lastRun': 'última vez: {when}',
 }
 
 const fr: Dict = {
@@ -535,6 +565,16 @@ const fr: Dict = {
   'status.saved': 'Réglages enregistrés.',
   'status.activityTitle': "Ce qu'Hermes a fait seul",
   'status.activityEmpty': 'Rien pour le moment.',
+  'status.cronRunning': 'exécution de « {name} »…',
+  'cron.delivered': '⏰ {name} :',
+  'status.cronRunNow': 'Exécuter',
+  'status.cronOpen': 'Voir le résultat',
+  'status.cronPause': 'Pause',
+  'status.cronResume': 'Reprendre',
+  'bg.installed': 'installée : Layla l’exécute régulièrement',
+  'bg.installing': 'installation…',
+  'bg.notInstalled': 'indisponible : les tâches planifiées s’exécutent quand Hermes est ouvert',
+  'bg.lastRun': 'dernière fois : {when}',
 }
 
 const de: Dict = {
@@ -665,6 +705,16 @@ const de: Dict = {
   'status.saved': 'Einstellungen gespeichert.',
   'status.activityTitle': 'Was Hermes selbst getan hat',
   'status.activityEmpty': 'Noch nichts.',
+  'status.cronRunning': 'führt „{name}“ aus…',
+  'cron.delivered': '⏰ {name}:',
+  'status.cronRunNow': 'Jetzt ausführen',
+  'status.cronOpen': 'Ergebnis ansehen',
+  'status.cronPause': 'Pausieren',
+  'status.cronResume': 'Fortsetzen',
+  'bg.installed': 'installiert: Layla führt sie regelmäßig aus',
+  'bg.installing': 'wird installiert…',
+  'bg.notInstalled': 'nicht verfügbar: geplante Aufgaben laufen, während Hermes geöffnet ist',
+  'bg.lastRun': 'zuletzt: {when}',
 }
 
 const it: Dict = {
@@ -795,6 +845,16 @@ const it: Dict = {
   'status.saved': 'Impostazioni salvate.',
   'status.activityTitle': 'Cosa ha fatto Hermes da solo',
   'status.activityEmpty': 'Ancora niente.',
+  'status.cronRunning': 'esecuzione di “{name}”…',
+  'cron.delivered': '⏰ {name}:',
+  'status.cronRunNow': 'Esegui ora',
+  'status.cronOpen': 'Vedi risultato',
+  'status.cronPause': 'Pausa',
+  'status.cronResume': 'Riprendi',
+  'bg.installed': 'installata: Layla la esegue periodicamente',
+  'bg.installing': 'installazione…',
+  'bg.notInstalled': 'non disponibile: le attività pianificate girano con Hermes aperto',
+  'bg.lastRun': 'ultima volta: {when}',
 }
 
 const zh: Dict = {
@@ -925,6 +985,16 @@ const zh: Dict = {
   'status.saved': '设置已保存。',
   'status.activityTitle': 'Hermes 自己做过的事',
   'status.activityEmpty': '暂无。',
+  'status.cronRunning': '正在运行“{name}”…',
+  'cron.delivered': '⏰ {name}：',
+  'status.cronRunNow': '立即运行',
+  'status.cronOpen': '查看结果',
+  'status.cronPause': '暂停',
+  'status.cronResume': '继续',
+  'bg.installed': '已安装：Layla 会定期运行',
+  'bg.installing': '安装中…',
+  'bg.notInstalled': '不可用：定时任务会在 Hermes 打开时运行',
+  'bg.lastRun': '上次：{when}',
 }
 
 const ja: Dict = {
@@ -1055,6 +1125,16 @@ const ja: Dict = {
   'status.saved': '設定を保存しました。',
   'status.activityTitle': 'Hermes が自分で行ったこと',
   'status.activityEmpty': 'まだありません。',
+  'status.cronRunning': '「{name}」を実行中…',
+  'cron.delivered': '⏰ {name}：',
+  'status.cronRunNow': '今すぐ実行',
+  'status.cronOpen': '結果を見る',
+  'status.cronPause': '一時停止',
+  'status.cronResume': '再開',
+  'bg.installed': 'インストール済み：Layla が定期的に実行します',
+  'bg.installing': 'インストール中…',
+  'bg.notInstalled': '利用不可：予定タスクは Hermes を開いている間に実行されます',
+  'bg.lastRun': '前回：{when}',
 }
 
 const DICTS: Record<Lang, Dict> = { en, es, pt, fr, de, it, zh, ja }
