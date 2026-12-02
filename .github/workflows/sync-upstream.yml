@@ -42,9 +42,11 @@ jobs:
           npm ci
           npm version patch --no-git-tag-version
           npm test
+          npm run package
+          node scripts/smoke-task.mjs
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/hermes/upstream.json package.json package-lock.json
+          git add src/hermes/upstream.json package.json package-lock.json downloads
           git commit -m "Sync prompts from upstream Hermes Agent ($(python3 -c "import json;print((json.load(open('src/hermes/upstream.json'))['commit'] or '')[:7])"))"
           git push origin HEAD:main
 

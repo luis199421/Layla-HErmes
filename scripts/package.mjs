@@ -104,4 +104,13 @@ writeFileSync(
   ) + '\n',
 )
 writeFileSync(join(site, '.nojekyll'), '')
+
+// downloads/ is committed to the repository: the single-file install (hermes.html) checks
+// downloads/version.json on GitHub at every launch and loads downloads/hermes.html when newer.
+const downloads = join(root, 'downloads')
+mkdirSync(downloads, { recursive: true })
+writeFileSync(join(downloads, 'hermes.html'), appHtml)
+copyFileSync(join(site, 'hermes-offline.zip'), join(downloads, 'hermes-offline.zip'))
+copyFileSync(join(site, 'hermes-auto-update.zip'), join(downloads, 'hermes-auto-update.zip'))
+copyFileSync(join(site, 'version.json'), join(downloads, 'version.json'))
 console.log(`Packaged Hermes ${pkg.version} into ${site}`)

@@ -24,8 +24,12 @@ export const HERMES_AGENT_HELP_GUIDANCE =
 /** [Layla port] Where this copy of Hermes runs and what it cannot do there. */
 export const LAYLA_PLATFORM_HINT =
   'You are running inside the Layla app on the user\'s Android phone, as a Layla mini-app, on the on-device ' +
-  'model the user loaded in Layla. You have no terminal, file system, browser or web access here: your tools ' +
-  'are memory, skills, session_search, todo_list and cronjob_manage. Replies are read on a phone screen.'
+  'model the user loaded in Layla. There is no terminal, no Python and no file system here. Instead you have: ' +
+  'execute_code (JavaScript in a sandbox, with fetch), web_extract (read web pages; some sites block apps), ' +
+  'skills_install (install skills from GitHub links the user gives you), skill_run_script (run scripts/*.js saved ' +
+  'in a skill), plus memory, skills, session_search, todo_list and cronjob_manage. When you write code that works ' +
+  'for a task the user may repeat, save it as scripts/<name>.js in that task\'s skill and point to it from SKILL.md, ' +
+  'so next time you run it instead of rewriting it. Replies are read on a phone screen.'
 
 /** build_memory_guidance(True, True, skill_manage_available=True) */
 export const MEMORY_GUIDANCE =

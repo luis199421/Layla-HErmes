@@ -14,6 +14,12 @@ import { getSetting, logActivity, sql, exec, setSetting, type Api } from './db.t
 
 export const APP_VERSION: string = pkg.version
 export const SITE_URL = 'https://luis199421.github.io/Layla-HErmes/'
+/** Where published builds announce their version (GitHub Pages, then the repo's downloads/ folder). */
+export const VERSION_SOURCES = [
+  `${SITE_URL}version.json`,
+  'https://raw.githubusercontent.com/luis199421/Layla-HErmes/main/downloads/version.json',
+  'https://raw.githubusercontent.com/luis199421/Layla-HErmes/claude/lucid-sagan-gbo0l3/downloads/version.json',
+]
 
 export function compareVersions(a: string, b: string): number {
   const pa = a.split(/[.-]/).map((x) => Number(x) || 0)
@@ -48,13 +54,18 @@ async function notify(api: Api, message: string) {
 
 /** Compares this build with the one published on GitHub Pages. */
 export async function checkAppUpdate(api: Api, { notifyUser = true } = {}) {
-  const published = (await fetchJson(`${SITE_URL}version.json?t=${Date.now()}`)) as PublishedVersion
+  const candidates = await Promise.allSettled(
+    VERSION_SOURCES.map(async (url) => (await fetchJson(`${url}?t=${Date.now()}`)) as PublishedVersion),
+  )
+  const found = candidates.flatMap((c) => (c.status === 'fulfilled' && c.value?.version ? [c.value] : []))
+  if (!found.length) throw new Error('No update source reachable.')
+  const published = found.sort((a, b) => compareVersions(b.version, a.version))[0]
   await setSetting(api, 'update.latest', JSON.stringify(published))
   await setSetting(api, 'update.checked_at', String(Date.now()))
   const newer = compareVersions(published.version, APP_VERSION) > 0
   if (newer && notifyUser && (await getSetting(api, 'update.notified')) !== published.version) {
     await setSetting(api, 'update.notified', published.version)
-    await notify(api, `Hermes ${published.version} is available. Re-import the mini-app, or use the auto-update install.`)
+    await notify(api, `Hermes ${published.version} is available. Open Hermes to update it.`)
     await logActivity(api, 'update', `Hermes ${published.version} available (running ${APP_VERSION})`)
   }
   return { current: APP_VERSION, latest: published.version, newer, published }

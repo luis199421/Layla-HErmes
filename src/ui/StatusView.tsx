@@ -3,7 +3,9 @@ import { exec, getSetting, recentActivity, setSetting, type Activity, type Api }
 import { DEFAULTS } from '../hermes/agent.ts'
 import { listJobs, type CronJob } from '../hermes/cron.ts'
 import { prompt, UPSTREAM_COMMIT } from '../hermes/prompts.ts'
-import { APP_VERSION, SITE_URL, checkAppUpdate, checkModelReleases } from '../hermes/updates.ts'
+import { APP_VERSION, SITE_URL, checkModelReleases } from '../hermes/updates.ts'
+import { applyBuild, findNewerBuild } from '../selfUpdate.ts'
+import { updateInstalledSkills } from '../hermes/hub.ts'
 
 const ACTIVITY_ICON: Record<string, string> = {
   review: '💾',
@@ -24,6 +26,7 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
   const [latest, setLatest] = useState<string | null>(null)
   const [taskRun, setTaskRun] = useState<{ at: number; source: string; version: string } | null>(null)
   const [checking, setChecking] = useState(false)
+  const [newer, setNewer] = useState<{ version: string; base: string } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [soul, setSoul] = useState('')
   const [memInterval, setMemInterval] = useState(String(DEFAULTS.memoryNudgeInterval))
@@ -51,11 +54,15 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
     setChecking(true)
     setMessage(null)
     try {
-      const app = await checkAppUpdate(api, { notifyUser: false })
-      const models = await checkModelReleases(api, { notifyUser: false })
+      const build = isAutoUpdate ? null : await findNewerBuild(15000)
+      setNewer(build)
+      const skills = await updateInstalledSkills(api)
+      const models = await checkModelReleases(api, { notifyUser: false }).catch(() => null)
       setMessage(
-        (app.newer ? `Hay una versión nueva: ${app.latest}.` : `Estás al día (${app.current}).`) +
-          (models.newModels.length ? ` Modelos nuevos: ${models.newModels.join(', ')}.` : ` Último modelo Hermes: ${models.latest[0] ?? '—'}.`),
+        (build ? `Hay una versión nueva de Hermes: ${build.version}.` : `Hermes está al día (${APP_VERSION}).`) +
+          (skills.updated.length ? ` Skills actualizadas: ${skills.updated.join(', ')}.` : '') +
+          (skills.keptLocal.length ? ` Con cambios de Hermes (no se tocaron): ${skills.keptLocal.join(', ')}.` : '') +
+          (models?.newModels.length ? ` Modelos nuevos: ${models.newModels.join(', ')}.` : ''),
       )
       void load()
     } catch (error) {
@@ -77,7 +84,7 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
           <span>Layla</span>
           <span>{appVersion ?? '—'} {toolsOk ? '✓ herramientas' : '✗ sin herramientas'}</span>
           <span>Actualización</span>
-          <span>{isAutoUpdate ? 'automática (se carga de GitHub)' : 'manual (copia sin conexión)'}</span>
+          <span>{isAutoUpdate ? 'automática (GitHub Pages)' : 'automática al abrir (GitHub)'}</span>
           <span>Tarea en 2º plano</span>
           <span>
             {taskRun ? `${new Date(taskRun.at).toLocaleString()} (${taskRun.source === 'remote' ? 'código actualizado' : 'código incluido'})` : 'aún no se ha ejecutado'}
@@ -87,6 +94,17 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
           {checking ? 'Comprobando…' : 'Buscar actualizaciones'}
         </button>
         {message && <p className="muted">{message}</p>}
+        {newer && (
+          <button
+            className="primary"
+            onClick={async () => {
+              setMessage('Descargando…')
+              if (!(await applyBuild(newer))) setMessage('La descarga no es válida; se intentará de nuevo al abrir.')
+            }}
+          >
+            Actualizar a {newer.version} ahora
+          </button>
+        )}
       </section>
 
       <section className="card">

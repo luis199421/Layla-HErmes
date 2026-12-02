@@ -16,13 +16,19 @@ Lo mismo que el Hermes Agent original, con las partes que tienen sentido en un t
 | Curator: skills sin uso → "stale" a los 14 días, archivadas a los 30 | ✅ parte determinista (`src/hermes/curator.ts`) |
 | `session_search`, `todo_list`, `cronjob_manage`, `/nombre-de-skill` | ✅ (`sessions.ts`, `cron.ts`, `agent.ts`) |
 | Personalidad (`SOUL.md`) | ✅ editable en la pestaña Estado |
-| Terminal, archivos, navegador, web, MCP, mensajería, voz | ❌ no existen dentro de Layla |
+| `execute_code` (Python) | ✅ en **JavaScript**, en un worker aislado con `fetch` (`src/hermes/code.ts`) |
+| Scripts de skills (`scripts/`) | ✅ `skill_run_script`: Hermes guarda su propio código en sus skills y lo reutiliza |
+| Skills Hub (instalar skills desde GitHub) | ✅ `skills_install` y la pestaña Skills; se actualizan solas salvo que Hermes las haya mejorado (`src/hermes/hub.ts`) |
+| `web_extract` | ✅ (algunas webs bloquean a las apps por CORS) |
+| Terminal, archivos, navegador, MCP, mensajería, voz | ❌ no existen dentro de Layla |
 
 Los prompts se toman **directamente del código de Nous Research** (`src/hermes/upstream.json`,
 generado por `scripts/sync_upstream.py`).
 
 ## Cómo se actualiza solo
 
+0. **La versión HTML** (`downloads/hermes.html`): al abrirse consulta `downloads/version.json` en GitHub; si hay
+   una versión más nueva la descarga, la guarda para usarla sin conexión y se reemplaza a sí misma.
 1. **La app**: la instalación "auto-update" es un mini-app `index.url` que apunta a
    `https://luis199421.github.io/Layla-HErmes/`. Cada vez que abres Hermes, Layla carga la última versión.
 2. **La tarea en segundo plano** (`task.js`): antes de cada ejecución descarga `task-core.js`

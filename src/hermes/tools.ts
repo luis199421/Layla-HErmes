@@ -1,7 +1,9 @@
 // Tool registry for the Layla port (tools/registry.py + model_tools.py, reduced to the
 // toolsets that make sense on a phone: memory, skills, session_search, todo, cronjob).
 import type { Api } from './db.ts'
+import { EXECUTE_CODE_SCHEMA, SKILL_RUN_SCRIPT_SCHEMA, WEB_EXTRACT_SCHEMA, runJavaScript, skillRunScript, webExtract } from './code.ts'
 import { CRONJOB_SCHEMA, cronjobTool } from './cron.ts'
+import { SKILLS_INSTALL_SCHEMA, skillsInstallTool } from './hub.ts'
 import { MEMORY_SCHEMA, memoryTool, type MemoryStore } from './memory.ts'
 import { prompt } from './prompts.ts'
 import { SESSION_SEARCH_SCHEMA, TODO_SCHEMA, sessionSearch, todoTool, type SessionState } from './sessions.ts'
@@ -26,6 +28,10 @@ const ALL_SCHEMAS: Schema[] = [
   SKILLS_LIST_SCHEMA,
   SKILL_VIEW_SCHEMA,
   SKILL_MANAGE_SCHEMA,
+  SKILLS_INSTALL_SCHEMA,
+  SKILL_RUN_SCRIPT_SCHEMA,
+  EXECUTE_CODE_SCHEMA,
+  WEB_EXTRACT_SCHEMA,
   SESSION_SEARCH_SCHEMA,
   { ...TODO_SCHEMA, description: prompt('TODO_TOOL_DESCRIPTION') || TODO_SCHEMA.description },
   CRONJOB_SCHEMA,
@@ -39,6 +45,10 @@ export const EMOJI: Record<string, string> = {
   session_search: '🔎',
   todo_list: '✅',
   cronjob_manage: '⏰',
+  skills_install: '📦',
+  skill_run_script: '▶️',
+  execute_code: '💻',
+  web_extract: '🌐',
 }
 
 /** The background review fork only gets the learning tools (background_review._review_tool_whitelist). */
@@ -89,6 +99,16 @@ function label(name: string, args: Record<string, unknown>, result: Record<strin
       return `${icon} Todo list updated`
     case 'cronjob_manage':
       return `${icon} Cron ${args.action}${result.message ? `: ${result.message}` : ''}`
+    case 'skills_install':
+      return Array.isArray(result.installed)
+        ? `${icon} Installed: ${(result.installed as string[]).join(', ')}`
+        : `${icon} Found ${Array.isArray(result.skills) ? result.skills.length : 0} skills`
+    case 'execute_code':
+      return `${icon} Ran code${result.logs && (result.logs as string[]).length ? ` (${(result.logs as string[]).length} log lines)` : ''}`
+    case 'skill_run_script':
+      return `${icon} Ran ${args.name}/${args.file_path}`
+    case 'web_extract':
+      return `${icon} Read ${(Array.isArray(args.urls) ? args.urls : [args.url]).filter(Boolean).join(', ').slice(0, 80)}`
     default:
       return `${icon} ${name}`
   }
@@ -130,6 +150,18 @@ export async function runTool(name: string, rawArgs: string, rt: ToolRuntime): P
           break
         case 'cronjob_manage':
           result = await cronjobTool(rt.api, args)
+          break
+        case 'skills_install':
+          result = await skillsInstallTool(rt.api, args)
+          break
+        case 'execute_code':
+          result = { ...(await runJavaScript(String(args.code ?? ''), args.input ?? null)) }
+          break
+        case 'skill_run_script':
+          result = { ...(await skillRunScript(rt.api, args)) }
+          break
+        case 'web_extract':
+          result = await webExtract(args)
           break
         default:
           result = { success: false, error: `Unknown tool '${name}'.` }

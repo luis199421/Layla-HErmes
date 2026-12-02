@@ -12,6 +12,7 @@ import { MemoryStore } from '../hermes/memory.ts'
 import { runBackgroundReview } from '../hermes/review.ts'
 import { createSession, listSessions, saveSession, type ChatMsg } from '../hermes/sessions.ts'
 import { APP_VERSION, checkAppUpdate, checkModelReleases } from '../hermes/updates.ts'
+import { updateInstalledSkills } from '../hermes/hub.ts'
 
 const HOUR = 3_600_000
 
@@ -110,6 +111,8 @@ export async function runTask(api: Api, codeSource: string) {
     log.push(`app: running ${app.current}, published ${app.latest}`)
     const models = await checkModelReleases(api)
     if (models.newModels.length) log.push(`new models: ${models.newModels.join(', ')}`)
+    const skills = await updateInstalledSkills(api)
+    if (skills.updated.length) log.push(`skills updated from GitHub: ${skills.updated.join(', ')}`)
   })
   await setSetting(api, 'task.last_run', JSON.stringify({ at: Date.now(), source: codeSource, version: APP_VERSION }))
   await logActivity(api, 'task', log.join(' · ').slice(0, 500))

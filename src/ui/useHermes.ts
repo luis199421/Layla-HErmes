@@ -2,7 +2,8 @@
 // background review when a nudge comes due, and cancel that review if the user types again.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LaylaAbortError, LaylaSDK } from '@layla-network/sdk'
-import { migrate } from '../hermes/db.ts'
+import { getSetting, migrate, setSetting } from '../hermes/db.ts'
+import { updateInstalledSkills } from '../hermes/hub.ts'
 import { expandSlashSkill, loadSettings, runConversation, supportsTools } from '../hermes/agent.ts'
 import { MemoryStore } from '../hermes/memory.ts'
 import { runBackgroundReview } from '../hermes/review.ts'
@@ -46,6 +47,12 @@ export function useHermes() {
         const s = (await latestSession(layla)) ?? (await createSession(layla))
         await openSession(s)
         setStatus({ kind: 'idle' })
+        // Daily: refresh skills installed from GitHub (network only, does not use the model).
+        const last = Number(await getSetting(layla, 'hub.checked_at')) || 0
+        if (Date.now() - last > 24 * 3_600_000) {
+          await setSetting(layla, 'hub.checked_at', String(Date.now()))
+          void updateInstalledSkills(layla).catch((e) => console.warn('Skill update check failed:', e))
+        }
       } catch (error) {
         setStatus({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
       }
