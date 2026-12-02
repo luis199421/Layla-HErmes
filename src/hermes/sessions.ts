@@ -56,12 +56,13 @@ function parseJson<T>(text: unknown, fallback: T): T {
 }
 
 function parse(row: Record<string, unknown>): Session {
-  let messages: ChatMsg[] = []
-  try {
-    messages = JSON.parse(String(row.messages ?? '[]'))
-  } catch {
-    messages = []
-  }
+  const messages = (() => {
+    try {
+      return JSON.parse(String(row.messages ?? '[]')) as ChatMsg[]
+    } catch {
+      return [] as ChatMsg[]
+    }
+  })()
   return {
     id: Number(row.id),
     title: (row.title as string) ?? null,

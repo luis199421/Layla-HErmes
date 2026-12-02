@@ -90,12 +90,13 @@ export function nextRun(parsed: ParsedSchedule, after = Date.now()): number | nu
 }
 
 function parseRow(row: Record<string, unknown>): CronJob {
-  let skills: string[] = []
-  try {
-    skills = JSON.parse(String(row.skills ?? '[]'))
-  } catch {
-    skills = []
-  }
+  const skills = (() => {
+    try {
+      return JSON.parse(String(row.skills ?? '[]')) as string[]
+    } catch {
+      return []
+    }
+  })()
   return { ...(row as unknown as CronJob), skills }
 }
 

@@ -43,7 +43,7 @@ const skillPath = (name: string, file = 'SKILL.md') => `skills/${name}/${file}`
 // --- frontmatter ---
 
 export function parseFrontmatter(content: string): { data: Record<string, string>; body: string } | null {
-  const text = content.replace(/^﻿/, '')
+  const text = content.replace(/^\uFEFF/, '')
   if (!text.startsWith('---')) return null
   const end = /\n---\s*\n/.exec(text.slice(3))
   if (!end) return null
@@ -70,7 +70,7 @@ function validateName(name: string): string | null {
 
 function validateFrontmatter(content: string): string | null {
   if (!content.trim()) return 'Content cannot be empty.'
-  const text = content.replace(/^﻿/, '')
+  const text = content.replace(/^\uFEFF/, '')
   if (!text.startsWith('---')) return 'SKILL.md must start with YAML frontmatter (---). See existing skills for format.'
   if (!/\n---\s*\n/.test(text.slice(3))) return "SKILL.md frontmatter is not closed. Ensure you have a closing '---' line."
   const parsed = parseFrontmatter(text)

@@ -1,0 +1,63 @@
+# Hermes Agent para Layla
+
+Port de [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research) como
+**mini-app de Layla** para Android. Corre dentro de Layla, usa el modelo que tengas cargado ahí
+(recomendado: **Hermes 4 14B GGUF Q4_K_M**) y **se actualiza solo**.
+
+## Qué hace
+
+Lo mismo que el Hermes Agent original, con las partes que tienen sentido en un teléfono:
+
+| Hermes Agent | En este port |
+|---|---|
+| `MEMORY.md` / `USER.md` con límite de caracteres, operaciones `add`/`patch`/`remove` atómicas, snapshot congelado en el system prompt | ✅ igual (`src/hermes/memory.ts`) |
+| Skills (`SKILL.md` + `references/`, `templates/`), `skills_list`, `skill_view`, `skill_manage` con rollback atómico | ✅ igual (`src/hermes/skills.ts`) |
+| Revisión en segundo plano: cada 10 turnos revisa la memoria y cada 10 iteraciones con herramientas revisa las skills, con los prompts originales | ✅ igual (`src/hermes/review.ts`) |
+| Curator: skills sin uso → "stale" a los 14 días, archivadas a los 30 | ✅ parte determinista (`src/hermes/curator.ts`) |
+| `session_search`, `todo_list`, `cronjob_manage`, `/nombre-de-skill` | ✅ (`sessions.ts`, `cron.ts`, `agent.ts`) |
+| Personalidad (`SOUL.md`) | ✅ editable en la pestaña Estado |
+| Terminal, archivos, navegador, web, MCP, mensajería, voz | ❌ no existen dentro de Layla |
+
+Los prompts se toman **directamente del código de Nous Research** (`src/hermes/upstream.json`,
+generado por `scripts/sync_upstream.py`).
+
+## Cómo se actualiza solo
+
+1. **La app**: la instalación "auto-update" es un mini-app `index.url` que apunta a
+   `https://luis199421.github.io/Layla-HErmes/`. Cada vez que abres Hermes, Layla carga la última versión.
+2. **La tarea en segundo plano** (`task.js`): antes de cada ejecución descarga `task-core.js`
+   de ese mismo sitio; sin internet usa la copia incluida.
+3. **Hermes original**: la GitHub Action `sync-upstream.yml` revisa cada lunes el repositorio de
+   Nous Research. Si cambiaron los prompts, sube la versión, pasa las pruebas, hace commit en `main`
+   y vuelve a publicar. Los teléfonos lo reciben por 1 y 2.
+4. **El agente**: aprende solo de tus conversaciones (memoria y skills), igual que el original.
+5. **Modelos**: la tarea en segundo plano avisa cuando Nous Research publica un modelo Hermes nuevo.
+
+## Instalar en Layla
+
+1. En el teléfono abre `https://luis199421.github.io/Layla-HErmes/hermes-auto-update.zip` y descárgalo
+   (o `hermes-offline.zip` si quieres una copia que no dependa de internet).
+2. En Layla: **Explorar apps → Importar** y elige el zip.
+3. En el **Task Manager** de Layla, activa la tarea de Hermes (revisa lo aprendido, ejecuta las
+   tareas programadas y busca actualizaciones).
+
+Requiere Layla 7.5 o superior (llamadas a herramientas).
+
+### Puesta en marcha del auto-update (una sola vez)
+
+1. Fusiona esta rama en `main`.
+2. En GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. La Action **Deploy** publica el sitio. A partir de ahí todo es automático.
+
+## Desarrollo
+
+```bash
+npm install
+npm run dev        # en el navegador, con un Layla simulado (SQLite real + modelo de prueba)
+npm test           # pruebas del núcleo portado
+npm run package    # dist/site: app, task-core.js, version.json y los dos zips
+node scripts/smoke-task.mjs   # ejecuta task.js como lo haría Layla, con y sin internet
+python3 scripts/sync_upstream.py /ruta/a/hermes-agent   # sincroniza prompts a mano
+```
+
+Créditos y licencias: ver [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

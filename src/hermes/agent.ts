@@ -47,14 +47,26 @@ export async function loadSettings(api: Api) {
 }
 
 function timestampLine(startedAt: number): string {
-  const fmt = (t: number) =>
-    new Date(t).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  // The background task runs in QuickJS, which may have no Intl: fall back to toDateString().
+  const fmt = (t: number) => {
+    try {
+      return new Date(t).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+    } catch {
+      return new Date(t).toDateString()
+    }
+  }
+  const zone = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
+    } catch {
+      return ''
+    }
+  })()
   let line = `Conversation started: ${fmt(startedAt)}${zone ? ` (${zone})` : ''}`
   if (new Date(startedAt).toDateString() !== new Date().toDateString()) {
     line += `\nToday's date (as of the last context rebuild): ${fmt(Date.now())} — trust this over the start date for what day it is now.`
   }
-  line += `\nCurrent time: ${new Date().toLocaleTimeString('en-US')}`
+  line += `\nCurrent time: ${new Date().toTimeString().slice(0, 5)}`
   return line + '\nPlatform: layla (Android)'
 }
 
