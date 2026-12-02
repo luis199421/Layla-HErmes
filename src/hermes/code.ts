@@ -6,6 +6,7 @@
 // Scripts the agent saves in a skill (scripts/*.js) can be run again with skill_run_script,
 // which is how Hermes builds up its own reusable code over time.
 import { readFile, type Api } from './db.ts'
+import { timeoutSignal } from './timeout.ts'
 
 const MAX_OUTPUT = 8000
 const DEFAULT_TIMEOUT = 20_000
@@ -256,7 +257,7 @@ export async function webExtract(args: Record<string, unknown>) {
   for (const original of urls) {
     const url = toRawGithub(original)
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(20000) })
+      const response = await fetch(url, { signal: timeoutSignal(20000) })
       const body = await response.text()
       const isHtml = /html/i.test(response.headers.get('content-type') ?? '') || /^\s*<(!doctype|html)/i.test(body)
       const { title, text } = isHtml ? htmlToText(body) : { title: '', text: body }
@@ -266,7 +267,7 @@ export async function webExtract(args: Record<string, unknown>) {
         url: original,
         error:
           error instanceof TypeError
-            ? 'Could not fetch (network error or the site blocks apps via CORS).'
+            ? 'Could not fetch: no connection, the site blocks apps (CORS), or Layla blocks internet access on this screen. Tell the user plainly; do not invent the page content.'
             : error instanceof Error
               ? error.message
               : String(error),

@@ -6,6 +6,9 @@
 // newest cached build is used. The index.url install (GitHub Pages) is always current and
 // skips all of this.
 import { APP_VERSION, SITE_URL, compareVersions } from './hermes/updates.ts'
+import { timeoutSignal } from './hermes/timeout.ts'
+import { LaylaSDK } from '@layla-network/sdk'
+import { storeBuild, storedBuild } from './hermes/appBuild.ts'
 
 const SOURCES = [
   'https://raw.githubusercontent.com/luis199421/Layla-HErmes/main/downloads/',
@@ -33,7 +36,7 @@ function storage(): Storage | null {
 }
 
 async function fetchWithTimeout(url: string, ms: number) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(ms), cache: 'no-store' })
+  const response = await fetch(url, { signal: timeoutSignal(ms), cache: 'no-store' })
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   return response
 }
@@ -70,6 +73,11 @@ export async function applyBuild(build: Build): Promise<boolean> {
   } catch {
     // Storage full or unavailable: the update still applies for this launch.
   }
+  try {
+    await storeBuild(new LaylaSDK(), build.version, html)
+  } catch {
+    // Database not ready yet (first launch): localStorage still has it.
+  }
   replacePage(html, build.version)
   return true
 }
@@ -83,14 +91,29 @@ export async function bootSelfUpdate(): Promise<boolean> {
   } catch {
     // Offline or GitHub unreachable: fall back to the cache below.
   }
+  // Builds downloaded earlier: by this screen (localStorage), or by the background task into
+  // the database when Layla blocks this screen's connections. The newest one wins.
+  const candidates: { version: string; html: string }[] = []
   try {
     const cached = JSON.parse(storage()?.getItem(CACHE_KEY) ?? 'null') as { version: string; html: string } | null
-    if (cached && compareVersions(cached.version, APP_VERSION) > 0 && isBuild(cached.html, cached.version)) {
-      replacePage(cached.html, cached.version)
-      return true
-    }
+    if (cached && isBuild(cached.html, cached.version)) candidates.push(cached)
   } catch {
     // Corrupt cache: ignore.
+  }
+  try {
+    const stored = await Promise.race([
+      storedBuild(new LaylaSDK()),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+    ])
+    if (stored) candidates.push(stored)
+  } catch {
+    // No database yet.
+  }
+  candidates.sort((a, b) => compareVersions(b.version, a.version))
+  const best = candidates[0]
+  if (best && compareVersions(best.version, APP_VERSION) > 0) {
+    replacePage(best.html, best.version)
+    return true
   }
   return false
 }

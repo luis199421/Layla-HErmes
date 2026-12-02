@@ -8,6 +8,7 @@ import { prompt } from '../hermes/prompts.ts'
 import { chooseEngine, listEngines, recommendedModel, testModel } from '../hermes/model.ts'
 import { syncUpstream, upstreamState, type UpstreamState } from '../hermes/upstreamSync.ts'
 import { openExternal } from './openExternal.ts'
+import { diagnoseNetwork, isFetchBlocked, noteFetchBlocked, pageOrigin, queueNetJob, type NetCheck } from '../hermes/net.ts'
 import { APP_VERSION, SITE_URL, checkModelReleases } from '../hermes/updates.ts'
 import { applyBuild, findNewerBuild } from '../selfUpdate.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
@@ -79,6 +80,8 @@ export function StatusView(props: {
   const [upstream, setUpstream] = useState<UpstreamState | null>(null)
   const [upstreamMessage, setUpstreamMessage] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
+  const [netChecks, setNetChecks] = useState<NetCheck[] | null>(null)
+  const [netTesting, setNetTesting] = useState(false)
   const model = recommendedModel((navigator as Navigator & { deviceMemory?: number }).deviceMemory)
   const isAutoUpdate = typeof location !== 'undefined' && location.href.startsWith(SITE_URL)
 
@@ -122,7 +125,14 @@ export function StatusView(props: {
       )
       void load()
     } catch (error) {
-      setMessage(t('status.checkFailed', { message: error instanceof Error ? error.message : String(error) }))
+      if (isFetchBlocked(error)) {
+        await noteFetchBlocked(api)
+        await queueNetJob(api, 'app_update')
+        await queueNetJob(api, 'upstream_sync')
+        setMessage(t('net.queued'))
+      } else {
+        setMessage(t('status.checkFailed', { message: error instanceof Error ? error.message : String(error) }))
+      }
     } finally {
       setChecking(false)
     }
@@ -261,7 +271,13 @@ export function StatusView(props: {
               )
               void load()
             } catch (error) {
-              setUpstreamMessage(t('upstream.failed', { message: error instanceof Error ? error.message : String(error) }))
+              if (isFetchBlocked(error)) {
+                await noteFetchBlocked(api)
+                await queueNetJob(api, 'upstream_sync')
+                setUpstreamMessage(t('net.queued'))
+              } else {
+                setUpstreamMessage(t('upstream.failed', { message: error instanceof Error ? error.message : String(error) }))
+              }
             } finally {
               setSyncing(false)
             }
@@ -270,6 +286,45 @@ export function StatusView(props: {
           {syncing ? t('upstream.checking') : t('upstream.check')}
         </button>
         {upstreamMessage && <small className="muted">{upstreamMessage}</small>}
+      </section>
+
+      <section className="card">
+        <b>{t('net.title')}</b>
+        <small className="muted">{t('net.origin', { origin: pageOrigin() })}</small>
+        <button
+          className="primary"
+          disabled={netTesting}
+          onClick={async () => {
+            setNetTesting(true)
+            const checks = await diagnoseNetwork()
+            if (checks.every((c) => !c.ok && /TypeError/.test(c.detail))) await noteFetchBlocked(api)
+            setNetChecks(checks)
+            setNetTesting(false)
+          }}
+        >
+          {netTesting ? t('net.testing') : t('net.test')}
+        </button>
+        {netChecks && (
+          <>
+            {netChecks.every((c) => c.ok) ? (
+              <small className="muted">{t('net.ok')}</small>
+            ) : (
+              <>
+                <div className="kv">
+                  {netChecks.map((c) => (
+                    <span key={c.name} style={{ display: 'contents' }}>
+                      <span>{c.ok ? '✓' : '✗'} {c.name}</span>
+                      <span>
+                        <small className="muted">{c.detail}</small>
+                      </span>
+                    </span>
+                  ))}
+                </div>
+                {netChecks.some((c) => /TypeError/.test(c.detail)) && <small className="muted">{t('net.blockedAdvice')}</small>}
+              </>
+            )}
+          </>
+        )}
       </section>
 
       <section className="card">

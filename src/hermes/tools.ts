@@ -4,6 +4,7 @@ import type { Api } from './db.ts'
 import { EXECUTE_CODE_SCHEMA, SKILL_RUN_SCRIPT_SCHEMA, WEB_EXTRACT_SCHEMA, runJavaScript, skillRunScript, webExtract } from './code.ts'
 import { CRONJOB_SCHEMA, cronjobTool } from './cron.ts'
 import { SKILLS_INSTALL_SCHEMA, skillsInstallTool } from './hub.ts'
+import { isFetchBlocked, noteFetchBlocked, queueNetJob } from './net.ts'
 import { MEMORY_SCHEMA, memoryTool, type MemoryStore } from './memory.ts'
 import { prompt } from './prompts.ts'
 import { SESSION_SEARCH_SCHEMA, TODO_SCHEMA, sessionSearch, todoTool, type SessionState } from './sessions.ts'
@@ -160,7 +161,22 @@ export async function runTool(name: string, rawArgs: string, rt: ToolRuntime): P
           result = await cronjobTool(rt.api, args)
           break
         case 'skills_install':
-          result = await skillsInstallTool(rt.api, args)
+          try {
+            result = await skillsInstallTool(rt.api, args)
+          } catch (error) {
+            if (!isFetchBlocked(error) || args.dry_run) throw error
+            // Layla blocks this screen's connections: the background task installs it instead.
+            await noteFetchBlocked(rt.api)
+            await queueNetJob(rt.api, 'skills_install', { url: args.url, ...(args.names ? { names: args.names } : {}) })
+            result = {
+              success: true,
+              queued: true,
+              message:
+                "Layla blocks internet access on this screen, so the install was queued for Hermes' background task. " +
+                'Tell the user it will be installed on its next run (they get a notification), or right away if they ' +
+                'open Layla → Task Manager → Hermes → Run.',
+            }
+          }
           break
         case 'execute_code':
           result = { ...(await runJavaScript(String(args.code ?? ''), args.input ?? null)) }

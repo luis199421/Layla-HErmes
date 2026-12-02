@@ -13,6 +13,9 @@ import { APP_VERSION, checkAppUpdate, checkModelReleases } from '../hermes/updat
 import { updateInstalledSkills } from '../hermes/hub.ts'
 import { applyEngineChoice } from '../hermes/model.ts'
 import { loadUpstreamOverride, syncUpstream } from '../hermes/upstreamSync.ts'
+import { finishNetJob, pendingNetJobs } from '../hermes/net.ts'
+import { skillsInstallTool } from '../hermes/hub.ts'
+import { downloadLatestBuild, installKind } from '../hermes/appBuild.ts'
 
 const HOUR = 3_600_000
 
@@ -55,6 +58,29 @@ export async function runTask(api: Api, codeSource: string) {
       log.push(`${name} failed: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
+  // Work the app screen could not do because Layla blocked its connections.
+  await step('network jobs', async () => {
+    for (const job of await pendingNetJobs(api)) {
+      let result: string
+      try {
+        if (job.kind === 'upstream_sync') {
+          const r = await syncUpstream(api, { force: true })
+          result = `${r.status} ${r.commit?.slice(0, 7) ?? ''} (${r.changed.length} changed)`
+        } else if (job.kind === 'skills_install') {
+          const r = (await skillsInstallTool(api, JSON.parse(job.payload))) as { success: boolean; installed?: string[]; error?: string }
+          result = r.success ? `installed: ${(r.installed ?? []).join(', ')}` : `failed: ${r.error}`
+          await api.utils.scheduleNotification({ message: `Hermes · skills ${result}`.slice(0, 200), timestamp: Date.now() + 3000 })
+        } else {
+          const v = await downloadLatestBuild(api)
+          result = v ? `downloaded ${v}` : 'no newer build'
+        }
+      } catch (error) {
+        result = `error: ${error instanceof Error ? error.message : String(error)}`
+      }
+      await finishNetJob(api, job.id, result)
+      log.push(`net job ${job.kind}: ${result}`)
+    }
+  })
   await step('hermes-agent', async () => {
     const result = await syncUpstream(api)
     if (result.status === 'updated') log.push(`Hermes Agent prompts updated to ${result.commit?.slice(0, 7)}`)
@@ -75,6 +101,14 @@ export async function runTask(api: Api, codeSource: string) {
     log.push(`app: running ${app.current}, published ${app.latest}`)
     const models = await checkModelReleases(api)
     if (models.newModels.length) log.push(`new models: ${models.newModels.join(', ')}`)
+    // Single-file install: fetch the newest Hermes build so the app can load it on launch.
+    if ((await installKind(api)) === 'file') {
+      const v = await downloadLatestBuild(api)
+      if (v) {
+        log.push(`Hermes ${v} downloaded`)
+        await api.utils.scheduleNotification({ message: `Hermes ${v} ✓ — open Hermes to use it.`, timestamp: Date.now() + 3000 })
+      }
+    }
     const skills = await updateInstalledSkills(api)
     if (skills.updated.length) log.push(`skills updated from GitHub: ${skills.updated.join(', ')}`)
   })

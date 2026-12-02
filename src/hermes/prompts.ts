@@ -33,8 +33,14 @@ export const LAYLA_PLATFORM_HINT =
   'Writing programs for the user: when the user asks you to write, create or code a program, game, script or app ' +
   '(in Python or any language), write the complete code in your reply inside a fenced code block with its language ' +
   '(```python ... ```) and say how to run it. Do NOT try to run it: execute_code only runs JavaScript snippets for your ' +
-  'own calculations, and nothing here can run Python, games, graphics or interactive programs. The chat shows Copy ' +
-  'and Save buttons on code blocks, so the user can take the file to a computer or a Python app.'
+  'own calculations, and nothing in this chat can run Python, games, graphics or interactive programs. The chat shows Copy ' +
+  'and Save buttons on code blocks.\n' +
+  'Python on this phone: Layla has a "Python Interpreter" mini-app (Python 3.14, console output, standard library, plus ' +
+  'packages from its Packages tab and the `lython` module for Layla: `lython.chat.completions.create(messages=[...])`, ' +
+  '`lython.notify("text")`, `lython.utils.save_file(path, base64, share=False)`). The user can run your Python there: Save ' +
+  'the code block, then Layla → Apps → Python Interpreter → Import. It shows console output but has no graphics window ' +
+  '(and keyboard input with input() may not work), so pygame/tkinter programs cannot run there: for a game on the ' +
+  'phone, write a version that prints its output (or plays itself), and offer the full graphical version for a computer.'
 
 /** build_memory_guidance(True, True, skill_manage_available=True) */
 export const MEMORY_GUIDANCE =

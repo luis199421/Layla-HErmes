@@ -49,7 +49,11 @@ function CodeBlock({ lang, text }: { lang: string; text: string }) {
               const name = suggestFileName(lang, text)
               try {
                 const result = await layla.utils.saveFile(`code/${name}`, new TextEncoder().encode(text), true)
-                setNote(result.success ? t('code.saved', { name }) : t('code.saveFailed', { message: result.message ?? '' }))
+                setNote(
+                  result.success
+                    ? `${t('code.saved', { name })}${lang === 'python' || lang === 'py' ? ` · ${t('code.pythonHint')}` : ''}`
+                    : t('code.saveFailed', { message: result.message ?? '' }),
+                )
               } catch (error) {
                 setNote(t('code.saveFailed', { message: error instanceof Error ? error.message : String(error) }))
               }

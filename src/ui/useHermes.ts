@@ -14,6 +14,7 @@ import { runCronJob } from '../hermes/cronRunner.ts'
 import { ensureBackgroundTask } from './backgroundTask.ts'
 import { applyEngineChoice, recoverModel } from '../hermes/model.ts'
 import { loadUpstreamOverride, syncUpstream } from '../hermes/upstreamSync.ts'
+import { isFetchBlocked, noteFetchBlocked, pageOrigin, queueNetJob } from '../hermes/net.ts'
 import type { Session as HermesSession } from '../hermes/sessions.ts'
 
 export const layla = new LaylaSDK()
@@ -73,8 +74,18 @@ export function useHermes() {
         setReady(true)
         // Single-file install: give Layla a task.js so cron jobs also run while Hermes is closed.
         void ensureBackgroundTask(layla)
-        // Once a day: pick up new prompts from NousResearch/hermes-agent on GitHub.
-        void syncUpstream(layla).catch((e) => console.warn('Hermes Agent update check failed:', e))
+        // Remember how this copy was installed: the background task downloads new builds for file installs.
+        await setSetting(layla, 'app.install', pageOrigin() === 'file://' ? 'file' : 'web')
+        // Once a day: pick up new prompts from NousResearch/hermes-agent on GitHub. If Layla blocks
+        // this screen's connections, the background task does it instead.
+        void syncUpstream(layla).catch(async (e) => {
+          console.warn('Hermes Agent update check failed:', e)
+          if (isFetchBlocked(e)) {
+            await noteFetchBlocked(layla)
+            await queueNetJob(layla, 'upstream_sync')
+            await queueNetJob(layla, 'app_update')
+          }
+        })
         // Daily: refresh skills installed from GitHub (network only, does not use the model).
         const last = Number(await getSetting(layla, 'hub.checked_at')) || 0
         if (Date.now() - last > 24 * 3_600_000) {

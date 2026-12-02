@@ -8,6 +8,7 @@
 import { getSetting, logActivity, setSetting, type Api } from './db.ts'
 import { moduleConstants } from './pyconst.ts'
 import { prompt, setUpstreamOverride, UPSTREAM_COMMIT, type UpstreamKey } from './prompts.ts'
+import { timeoutSignal } from './timeout.ts'
 
 const REPO = 'NousResearch/hermes-agent'
 const WANTED: [file: string, constant: string, key: UpstreamKey, field?: string][] = [
@@ -57,13 +58,13 @@ export async function upstreamState(api: Api): Promise<UpstreamState> {
 }
 
 async function getJson(url: string) {
-  const response = await fetch(url, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20000) })
+  const response = await fetch(url, { headers: { Accept: 'application/vnd.github+json' }, signal: timeoutSignal(20000) })
   if (!response.ok) throw new Error(`GitHub answered HTTP ${response.status}`)
   return response.json()
 }
 
 async function getText(url: string) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(30000) })
+  const response = await fetch(url, { signal: timeoutSignal(30000) })
   if (!response.ok) throw new Error(`Download failed (HTTP ${response.status}): ${url}`)
   return response.text()
 }

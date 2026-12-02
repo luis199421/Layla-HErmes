@@ -9,7 +9,7 @@
 //
 // Mini-app zips keep their files at the zip root, as Layla's importer requires.
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { buildTaskJs } from './task-loader.mjs'
 
@@ -66,6 +66,7 @@ writeFileSync(
     2,
   ) + '\n',
 )
+writeFileSync(join(site, 'hermes.html'), appHtml)
 writeFileSync(join(site, '.nojekyll'), '')
 
 // downloads/ is committed to the repository: the single-file install (hermes.html) checks
@@ -78,3 +79,10 @@ copyFileSync(join(site, 'hermes-auto-update.zip'), join(downloads, 'hermes-auto-
 copyFileSync(join(site, 'version.json'), join(downloads, 'version.json'))
 writeFileSync(join(downloads, 'task-core.js'), taskCore)
 console.log(`Packaged Hermes ${pkg.version} into ${site}`)
+
+// docs/ is the GitHub Pages site (Settings → Pages → branch + /docs): the online install
+// (index.url) loads Hermes from there, and the self-update checks its version.json.
+const docs = join(root, 'docs')
+rmSync(docs, { recursive: true, force: true })
+cpSync(site, docs, { recursive: true })
+console.log(`GitHub Pages site written to ${docs}`)

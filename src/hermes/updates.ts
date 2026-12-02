@@ -12,6 +12,7 @@
 import pkg from '../../package.json'
 import { getSetting, logActivity, sql, exec, setSetting, type Api } from './db.ts'
 import { notifyText } from './notifyText.ts'
+import { timeoutSignal } from './timeout.ts'
 
 export const APP_VERSION: string = pkg.version
 export const SITE_URL = 'https://luis199421.github.io/Layla-HErmes/'
@@ -40,7 +41,7 @@ export interface PublishedVersion {
 }
 
 async function fetchJson(url: string): Promise<unknown> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(15000) })
+  const response = await fetch(url, { signal: timeoutSignal(15000) })
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
   return response.json()
 }

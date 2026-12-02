@@ -6,6 +6,7 @@
 // then a local one), and if none works it tells the user exactly which Hermes model to
 // download and how to load it in Layla.
 import { getSetting, logActivity, setSetting, type Api } from './db.ts'
+import { timeoutSignal } from './timeout.ts'
 
 export interface ModelChoice {
   name: string
@@ -74,7 +75,7 @@ export async function testModel(api: Api, timeoutMs = 120_000): Promise<{ ok: bo
     const completion = await api.chat.completions.create({
       messages: [{ role: 'user', content: 'Reply with the single word: OK' }],
       max_tokens: 8,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: timeoutSignal(timeoutMs),
     })
     const text = completion.choices[0]?.message?.content ?? ''
     return text.trim() || completion.choices[0]?.message?.reasoning ? { ok: true } : { ok: false, error: 'The model returned nothing.' }

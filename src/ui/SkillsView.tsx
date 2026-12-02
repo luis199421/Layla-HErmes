@@ -3,6 +3,7 @@ import { exec, listFiles, readFile, sql, type Api } from '../hermes/db.ts'
 import { listSkills, restoreVersion, skillManage, type SkillInfo } from '../hermes/skills.ts'
 import { getSource, inspectGithub, installFound, type FoundSkill, type SkillSource } from '../hermes/hub.ts'
 import { useT, type Key } from '../i18n.ts'
+import { isFetchBlocked, noteFetchBlocked, queueNetJob } from '../hermes/net.ts'
 
 interface HistoryRow {
   id: number
@@ -228,6 +229,7 @@ function GithubInstall({ api, onInstalled }: { api: Api; onInstalled: () => void
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [blocked, setBlocked] = useState(false)
 
   const search = async () => {
     setBusy(t('github.searching'))
@@ -239,6 +241,10 @@ function GithubInstall({ api, onInstalled }: { api: Api; onInstalled: () => void
       setChosen(new Set(skills.map((s) => s.name)))
       if (!skills.length) setMessage(t('github.none'))
     } catch (e) {
+      if (isFetchBlocked(e)) {
+        await noteFetchBlocked(api)
+        setBlocked(true)
+      }
       setMessage(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(null)
@@ -277,6 +283,18 @@ function GithubInstall({ api, onInstalled }: { api: Api; onInstalled: () => void
       </div>
       {busy && <small className="muted">{busy}</small>}
       {message && <small className="muted">{message}</small>}
+      {blocked && (
+        <button
+          className="primary"
+          onClick={async () => {
+            await queueNetJob(api, 'skills_install', { url })
+            setBlocked(false)
+            setMessage(t('net.queued'))
+          }}
+        >
+          {t('github.queue')}
+        </button>
+      )}
       {found && found.length > 0 && (
         <>
           {found.map((f) => (

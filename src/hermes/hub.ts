@@ -7,6 +7,7 @@
 // A skill Hermes has improved locally is never overwritten by an update.
 import { exec, logActivity, readFile, sql, writeFile, listFiles, deleteFile, type Api } from './db.ts'
 import { getMeta, parseFrontmatter } from './skills.ts'
+import { timeoutSignal } from './timeout.ts'
 
 export interface GithubRef {
   owner: string
@@ -41,7 +42,7 @@ function dirOf(path: string) {
 }
 
 async function getJson(url: string) {
-  const response = await fetch(url, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20000) })
+  const response = await fetch(url, { headers: { Accept: 'application/vnd.github+json' }, signal: timeoutSignal(20000) })
   if (response.status === 403 || response.status === 429)
     throw new Error('GitHub refused the request (HTTP ' + response.status + '): usually the hourly limit of 60 requests without login, or a private repository. Try again later.')
   if (response.status === 404) throw new Error('Not found on GitHub. Check the link, and that the repository is public.')
@@ -50,7 +51,7 @@ async function getJson(url: string) {
 }
 
 async function getText(url: string) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(20000) })
+  const response = await fetch(url, { signal: timeoutSignal(20000) })
   if (!response.ok) throw new Error(`Download failed (HTTP ${response.status}): ${url}`)
   return response.text()
 }
