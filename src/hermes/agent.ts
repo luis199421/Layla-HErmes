@@ -1,0 +1,238 @@
+// The agent loop, ported from Hermes Agent's run_agent.py / agent/conversation_loop.py /
+// agent/system_prompt.py (MIT, Copyright (c) 2025 Nous Research), on top of Layla's
+// OpenAI-shaped chat API instead of a provider client.
+//
+// Kept from Hermes: system prompt order (identity, help, tool guidance, skills index,
+// memory snapshot, timestamp), the tool-calling loop with an iteration budget, the
+// "/skill-name" shortcut, and the self-learning cadence: a memory review every
+// memory.nudge_interval user turns and a skill review every
+// skills.creation_nudge_interval tool-calling iterations, each counter reset when the
+// agent uses that tool itself.
+import type { ChatCompletionMessageParam, ChatCompletionMessageToolCall } from '@layla-network/sdk'
+import { getNumberSetting, getSetting, readFile, type Api } from './db.ts'
+import { MemoryStore } from './memory.ts'
+import {
+  HERMES_AGENT_HELP_GUIDANCE,
+  LAYLA_PLATFORM_HINT,
+  MEMORY_GUIDANCE,
+  prompt,
+  skillsIndexBlock,
+} from './prompts.ts'
+import { toApiMessages, type ChatMsg, type SessionState } from './sessions.ts'
+import { getMeta, skillIndexLines, bumpView, type SkillContext } from './skills.ts'
+import { ALL_TOOLS, runTool, toolDefinitions } from './tools.ts'
+
+export const DEFAULTS = {
+  memoryNudgeInterval: 10,
+  skillNudgeInterval: 10,
+  maxIterations: 12,
+  historyChars: 12000,
+}
+
+/** Tool calling needs Layla 7.5.0 or newer (7.5.0-alpha counts). */
+export function supportsTools(appVersion: string | null | undefined): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(appVersion ?? '')
+  if (!match) return false
+  const [major, minor] = [Number(match[1]), Number(match[2])]
+  return major > 7 || (major === 7 && minor >= 5)
+}
+
+export async function loadSettings(api: Api) {
+  return {
+    memoryNudgeInterval: await getNumberSetting(api, 'memory.nudge_interval', DEFAULTS.memoryNudgeInterval),
+    skillNudgeInterval: await getNumberSetting(api, 'skills.creation_nudge_interval', DEFAULTS.skillNudgeInterval),
+    maxIterations: await getNumberSetting(api, 'agent.max_iterations', DEFAULTS.maxIterations),
+    historyChars: await getNumberSetting(api, 'agent.history_chars', DEFAULTS.historyChars),
+  }
+}
+
+function timestampLine(startedAt: number): string {
+  const fmt = (t: number) =>
+    new Date(t).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  let line = `Conversation started: ${fmt(startedAt)}${zone ? ` (${zone})` : ''}`
+  if (new Date(startedAt).toDateString() !== new Date().toDateString()) {
+    line += `\nToday's date (as of the last context rebuild): ${fmt(Date.now())} — trust this over the start date for what day it is now.`
+  }
+  line += `\nCurrent time: ${new Date().toLocaleTimeString('en-US')}`
+  return line + '\nPlatform: layla (Android)'
+}
+
+/** agent/system_prompt.build_system_prompt_parts, reduced to what exists here. */
+export async function buildSystemPrompt(api: Api, memory: MemoryStore, toolNames: string[], startedAt: number) {
+  const soul = (await getSetting(api, 'soul'))?.trim()
+  const toolGuidance = [
+    toolNames.includes('memory') ? MEMORY_GUIDANCE : null,
+    toolNames.includes('session_search') ? prompt('SESSION_SEARCH_GUIDANCE') : null,
+    toolNames.includes('skill_manage') ? prompt('SKILLS_GUIDANCE') : null,
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const stable = [soul || prompt('DEFAULT_AGENT_IDENTITY'), HERMES_AGENT_HELP_GUIDANCE, toolGuidance, LAYLA_PLATFORM_HINT]
+  const volatile = [
+    toolNames.includes('skill_view') ? skillsIndexBlock(await skillIndexLines(api)) : '',
+    memory.formatForSystemPrompt('memory') ?? '',
+    memory.formatForSystemPrompt('user') ?? '',
+    timestampLine(startedAt),
+  ]
+  return [...stable, ...volatile].filter((p) => p && p.trim()).join('\n\n')
+}
+
+/** "/skill-name rest of message" loads that skill into the turn, like Hermes' slash skills. */
+export async function expandSlashSkill(api: Api, text: string, state: SessionState): Promise<string> {
+  const m = /^\/([a-z0-9][a-z0-9._-]*)(?:\s+([\s\S]*))?$/.exec(text.trim())
+  if (!m) return text
+  const meta = await getMeta(api, m[1])
+  const content = meta && meta.state !== 'archived' ? await readFile(api, `skills/${m[1]}/SKILL.md`) : null
+  if (!content) return text
+  await bumpView(api, m[1])
+  if (!state.loadedSkills.includes(m[1])) state.loadedSkills.push(m[1])
+  return `[The user loaded the skill '${m[1]}'. Follow it.]\n\n${content}\n\n${m[2]?.trim() || `Use the ${m[1]} skill.`}`
+}
+
+export interface TurnOptions {
+  api: Api
+  memory: MemoryStore
+  /** Full history; the new user message must already be appended. */
+  history: ChatMsg[]
+  state: SessionState
+  sessionId: number | null
+  startedAt: number
+  toolNames?: string[]
+  skillContext?: SkillContext
+  /** An extra system prompt (used by the review fork and cron runs). */
+  systemOverride?: string
+  signal?: AbortSignal
+  onProgress?: (added: ChatMsg[]) => void
+  maxIterations?: number
+  historyChars?: number
+  /** Count this turn for the memory/skill nudges (false for the review fork itself). */
+  countNudges?: boolean
+  memoryNudgeInterval?: number
+  skillNudgeInterval?: number
+}
+
+export interface TurnResult {
+  added: ChatMsg[]
+  finalText: string
+  memoryReviewDue: boolean
+  skillReviewDue: boolean
+  toolCalls: number
+}
+
+export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
+  const {
+    api,
+    memory,
+    history,
+    state,
+    sessionId,
+    startedAt,
+    toolNames = ALL_TOOLS,
+    skillContext = { origin: 'foreground' },
+    signal,
+    onProgress,
+    maxIterations = DEFAULTS.maxIterations,
+    historyChars = DEFAULTS.historyChars,
+    countNudges = true,
+    memoryNudgeInterval = DEFAULTS.memoryNudgeInterval,
+    skillNudgeInterval = DEFAULTS.skillNudgeInterval,
+  } = opts
+
+  // turn_context._tick_memory_nudge: decided when the turn starts.
+  let memoryReviewDue = false
+  if (countNudges && memoryNudgeInterval > 0 && toolNames.includes('memory')) {
+    state.turnsSinceMemory += 1
+    if (state.turnsSinceMemory >= memoryNudgeInterval) {
+      state.turnsSinceMemory = 0
+      memoryReviewDue = true
+    }
+  }
+
+  const system = opts.systemOverride ?? (await buildSystemPrompt(api, memory, toolNames, startedAt))
+  const tools = toolDefinitions(toolNames)
+  const added: ChatMsg[] = []
+  let toolCalls = 0
+  let finalText = ''
+
+  for (let iteration = 0; iteration < maxIterations; iteration++) {
+    if (signal?.aborted) break
+    const lastIteration = iteration === maxIterations - 1
+    const offerTools = tools.length > 0 && !lastIteration
+
+    // turn_iteration_prep: tool-calling iterations feed the skill nudge.
+    if (countNudges && skillNudgeInterval > 0 && toolNames.includes('skill_manage')) state.itersSinceSkill += 1
+
+    const messages: ChatCompletionMessageParam[] = [
+      { role: 'system', content: system },
+      ...toApiMessages([...history, ...added], historyChars),
+    ]
+    if (lastIteration && tools.length) {
+      messages.push({
+        role: 'user',
+        content: '[System: tool-iteration budget reached. Reply to the user now with what you have, without calling tools.]',
+      })
+    }
+
+    const draft: ChatMsg = { role: 'assistant', content: '' }
+    added.push(draft)
+    const stream = api.chat.completions.stream({ messages, ...(offerTools ? { tools } : {}), signal })
+    stream.on('content', (_d: string, snapshot: string) => {
+      draft.content = snapshot
+      onProgress?.([...added])
+    })
+    stream.on('reasoning', (_d: string, snapshot: string) => {
+      draft.reasoning = snapshot
+      onProgress?.([...added])
+    })
+    const completion = await stream.finalChatCompletion()
+    const message = completion.choices[0]?.message
+    draft.content = message?.content ?? draft.content
+    if (message?.reasoning) draft.reasoning = message.reasoning
+
+    const calls: ChatCompletionMessageToolCall[] = (message?.tool_calls ?? []).filter(
+      (c) => c.type === 'function' && !!c.function?.name,
+    )
+    if (!offerTools || calls.length === 0) {
+      finalText = draft.content
+      onProgress?.([...added])
+      break
+    }
+    draft.tool_calls = calls.map((c, i) => ({ ...c, id: c.id || `call_${Date.now().toString(36)}_${i}` }))
+    onProgress?.([...added])
+
+    for (const call of draft.tool_calls) {
+      if (signal?.aborted) break
+      if (call.type !== 'function') continue
+      toolCalls++
+      const outcome = await runTool(call.function.name, call.function.arguments, {
+        api,
+        memory,
+        state,
+        sessionId,
+        skills: skillContext,
+        allowed: toolNames,
+      })
+      // tool_executor: using a learning tool resets its nudge counter.
+      if (outcome.success && call.function.name === 'memory') state.turnsSinceMemory = 0
+      if (outcome.success && call.function.name === 'skill_manage') state.itersSinceSkill = 0
+      added.push({
+        role: 'tool',
+        tool_call_id: call.id,
+        toolName: call.function.name,
+        content: outcome.content,
+        summary: outcome.summary,
+      })
+      onProgress?.([...added])
+    }
+  }
+
+  // review_signals.skill_review_due, evaluated once when the turn ends.
+  let skillReviewDue = false
+  if (countNudges && skillNudgeInterval > 0 && toolNames.includes('skill_manage') && state.itersSinceSkill >= skillNudgeInterval) {
+    state.itersSinceSkill = 0
+    skillReviewDue = true
+  }
+
+  return { added, finalText, memoryReviewDue, skillReviewDue, toolCalls }
+}
