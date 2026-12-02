@@ -26,6 +26,11 @@ export async function installDevHost() {
     latencyMs: 20,
     tokenDelayMs: 15,
     executeSql: (query, params) => {
+      // ?nomodel: give up on the silent model after 3 s instead of 3 minutes.
+      if (/[?&]nomodel\b/.test(location.search) && /CREATE TABLE IF NOT EXISTS settings/.test(query)) {
+        db.run(query)
+        db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('agent.first_token_timeout_ms', '3000')")
+      }
       const stmt = db.prepare(query)
       stmt.bind(params as never[])
       const rows: Record<string, unknown>[] = []
@@ -34,7 +39,11 @@ export async function installDevHost() {
       const insertId = Number(db.exec('SELECT last_insert_rowid()')[0]?.values[0][0] ?? 0)
       return { rows, rowsAffected: db.getRowsModified(), insertId } as never
     },
+    // ?nomodel simulates a Layla with no model loaded and no engines.
+    inferenceEngines: /[?&]nomodel\b/.test(location.search) ? [] : undefined,
     respond: (_native, request) => {
+      // Like a Layla with no model: nothing ever comes back.
+      if (/[?&]nomodel\b/.test(location.search)) return new Promise<string>(() => {})
       const messages = (request?.body.messages ?? []) as { role: string; content?: unknown }[]
       const tools = request?.tools.map((t) => t.name) ?? []
       const last = messages.at(-1)

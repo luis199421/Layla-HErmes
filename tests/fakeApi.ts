@@ -10,7 +10,8 @@ export interface ScriptedReply {
 
 export type Responder = (messages: { role: string; content?: unknown }[], tools: string[]) => ScriptedReply
 
-export async function makeFakeApi(responder: Responder = () => ({ content: 'ok' })) {
+export async function makeFakeApi(responder: Responder = () => ({ content: 'ok' }), opts: { engines?: string[] } = {}) {
+  const engine = { current: null as string | null }
   const SQL = await initSqlJs()
   const db = new SQL.Database()
   const notifications: { message: string; timestamp: number }[] = []
@@ -61,6 +62,12 @@ export async function makeFakeApi(responder: Responder = () => ({ content: 'ok' 
   const api = {
     db: { executeSql },
     chat: {
+      getInferenceEngines: async () => opts.engines ?? [],
+      setInferenceEngine: async (name: string | null) => {
+        const ok = name === null || (opts.engines ?? []).includes(name)
+        engine.current = ok ? name : null
+        return { success: ok, engineName: engine.current }
+      },
       completions: {
         stream,
         create: async (params: Parameters<typeof stream>[0]) => {
@@ -81,5 +88,5 @@ export async function makeFakeApi(responder: Responder = () => ({ content: 'ok' 
     },
   } as unknown as Api
 
-  return { api, db, notifications, requests, cancelled }
+  return { api, db, notifications, requests, cancelled, engine }
 }

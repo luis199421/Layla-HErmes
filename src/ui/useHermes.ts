@@ -12,6 +12,9 @@ import { phoneLocale, resolveLang, setLang, t, type Key } from '../i18n.ts'
 import { dueJobs } from '../hermes/cron.ts'
 import { runCronJob } from '../hermes/cronRunner.ts'
 import { ensureBackgroundTask } from './backgroundTask.ts'
+import { applyEngineChoice, recoverModel } from '../hermes/model.ts'
+import { loadUpstreamOverride, syncUpstream } from '../hermes/upstreamSync.ts'
+import type { Session as HermesSession } from '../hermes/sessions.ts'
 
 export const layla = new LaylaSDK()
 
@@ -21,6 +24,8 @@ export type Status =
   | { kind: 'thinking' }
   | { kind: 'reviewing'; label: Key }
   | { kind: 'cron'; name: string }
+  | { kind: 'recovering' }
+  | { kind: 'noModel'; error?: string; tried: string[] }
   | { kind: 'error'; message: string }
 
 export function useHermes() {
@@ -53,6 +58,9 @@ export function useHermes() {
     ;(async () => {
       try {
         await migrate(layla)
+        // Prompts synced earlier from the official Hermes Agent repository, and the engine choice.
+        await loadUpstreamOverride(layla)
+        await applyEngineChoice(layla)
         // Language: follow the phone unless the user picked one in Status.
         setLang(resolveLang(await getSetting(layla, 'ui.language')))
         await setSetting(layla, 'ui.locale', phoneLocale())
@@ -65,6 +73,8 @@ export function useHermes() {
         setReady(true)
         // Single-file install: give Layla a task.js so cron jobs also run while Hermes is closed.
         void ensureBackgroundTask(layla)
+        // Once a day: pick up new prompts from NousResearch/hermes-agent on GitHub.
+        void syncUpstream(layla).catch((e) => console.warn('Hermes Agent update check failed:', e))
         // Daily: refresh skills installed from GitHub (network only, does not use the model).
         const last = Number(await getSetting(layla, 'hub.checked_at')) || 0
         if (Date.now() - last > 24 * 3_600_000) {
@@ -122,6 +132,75 @@ export function useHermes() {
     [persist],
   )
 
+  /**
+   * Runs the model on the session as it is (the last message is the user's). If the model
+   * fails without producing anything, Hermes looks for an engine that answers, retries
+   * once, and otherwise shows how to load a model in Layla.
+   */
+  const performTurn = useCallback(
+    async (s: HermesSession) => {
+      const settings = await loadSettings(layla)
+      const controller = new AbortController()
+      turnAbort.current = controller
+      const attempt = async () => {
+        let added: ChatMsg[] = []
+        try {
+          const result = await runConversation({
+            api: layla,
+            memory: memoryRef.current ?? (await new MemoryStore(layla).load()),
+            history: s.messages,
+            state: s.state,
+            sessionId: s.id,
+            startedAt: s.created_at,
+            toolNames: toolsOk ? undefined : [],
+            signal: controller.signal,
+            onProgress: (msgs) => {
+              added = msgs
+              setDraft(msgs.map((m) => ({ ...m })))
+            },
+            ...settings,
+          })
+          if (result.memoryReviewDue || result.skillReviewDue) {
+            s.state.pendingReview = {
+              memory: result.memoryReviewDue || !!s.state.pendingReview?.memory,
+              skills: result.skillReviewDue || !!s.state.pendingReview?.skills,
+            }
+          }
+          return { ok: true as const, added: result.added }
+        } catch (error) {
+          return { ok: false as const, added, error }
+        }
+      }
+
+      setStatus({ kind: 'thinking' })
+      let outcome = await attempt()
+      const producedNothing = (r: typeof outcome) => !r.added.some((m) => m.content.trim() || m.tool_calls?.length)
+      if (!outcome.ok && !controller.signal.aborted && producedNothing(outcome)) {
+        setDraft([])
+        setStatus({ kind: 'recovering' })
+        const recovery = await recoverModel(layla)
+        if (recovery.recovered && !controller.signal.aborted) {
+          setStatus({ kind: 'thinking' })
+          outcome = await attempt()
+        }
+        if (!outcome.ok && !controller.signal.aborted && producedNothing(outcome)) {
+          const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error ?? '')
+          setStatus({ kind: 'noModel', error: recovery.error ?? message, tried: recovery.tried })
+        }
+      }
+      if (outcome.ok || controller.signal.aborted) setStatus({ kind: 'idle' })
+      else if (!producedNothing(outcome)) {
+        setStatus({ kind: 'error', message: outcome.error instanceof Error ? outcome.error.message : String(outcome.error) })
+      }
+      turnAbort.current = null
+      s.messages.push(...outcome.added.filter((m) => m.content || m.tool_calls?.length || m.role === 'tool'))
+      setDraft([])
+      await persist(s)
+      if (s.state.pendingReview && !controller.signal.aborted && outcome.ok) void review(s)
+    },
+    [persist, review, toolsOk],
+  )
+
   const send = useCallback(
     async (text: string) => {
       const s = sessionRef.current
@@ -129,53 +208,25 @@ export function useHermes() {
       // cancel_background_review_for_live_turn: the user's turn wins the single on-device model.
       reviewAbort.current?.abort()
       cronAbort.current?.abort()
-      const settings = await loadSettings(layla)
       const content = await expandSlashSkill(layla, text.trim(), s.state)
       s.messages.push({ role: 'user', content, ...(content !== text.trim() ? { summary: text.trim() } : {}) })
       s.state.turnsSinceReview = (s.state.turnsSinceReview ?? 0) + 1
       await persist(s)
-
-      const controller = new AbortController()
-      turnAbort.current = controller
-      setStatus({ kind: 'thinking' })
-      let added: ChatMsg[] = []
-      try {
-        const result = await runConversation({
-          api: layla,
-          memory: memoryRef.current ?? (await new MemoryStore(layla).load()),
-          history: s.messages,
-          state: s.state,
-          sessionId: s.id,
-          startedAt: s.created_at,
-          toolNames: toolsOk ? undefined : [],
-          signal: controller.signal,
-          onProgress: (msgs) => {
-            added = msgs
-            setDraft(msgs.map((m) => ({ ...m })))
-          },
-          ...settings,
-        })
-        added = result.added
-        if (result.memoryReviewDue || result.skillReviewDue) {
-          s.state.pendingReview = {
-            memory: result.memoryReviewDue || !!s.state.pendingReview?.memory,
-            skills: result.skillReviewDue || !!s.state.pendingReview?.skills,
-          }
-        }
-        setStatus({ kind: 'idle' })
-      } catch (error) {
-        if (error instanceof LaylaAbortError || controller.signal.aborted) setStatus({ kind: 'idle' })
-        else setStatus({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
-      } finally {
-        turnAbort.current = null
-        s.messages.push(...added.filter((m) => m.content || m.tool_calls?.length || m.role === 'tool'))
-        setDraft([])
-        await persist(s)
-      }
-      if (s.state.pendingReview && !controller.signal.aborted) void review(s)
+      await performTurn(s)
     },
-    [persist, review, toolsOk],
+    [performTurn, persist],
   )
+
+  /** "Retry" after loading a model: answers the last message again. */
+  const retryLast = useCallback(async () => {
+    const s = sessionRef.current
+    if (!s || turnAbort.current) return
+    if (s.messages.filter((m) => !m.hidden).at(-1)?.role !== 'user') {
+      setStatus({ kind: 'idle' })
+      return
+    }
+    await performTurn(s)
+  }, [performTurn])
 
   const stop = useCallback(() => {
     turnAbort.current?.abort()
@@ -281,5 +332,5 @@ export function useHermes() {
     return () => document.removeEventListener('visibilitychange', onHide)
   }, [markEnded])
 
-  return { session, draft, status, appVersion, toolsOk, send, stop, newChat, switchTo, runCronTick }
+  return { session, draft, status, appVersion, toolsOk, send, stop, newChat, switchTo, runCronTick, retryLast }
 }

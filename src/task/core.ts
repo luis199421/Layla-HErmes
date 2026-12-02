@@ -11,6 +11,8 @@ import { runBackgroundReview } from '../hermes/review.ts'
 import { listSessions, saveSession } from '../hermes/sessions.ts'
 import { APP_VERSION, checkAppUpdate, checkModelReleases } from '../hermes/updates.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
+import { applyEngineChoice } from '../hermes/model.ts'
+import { loadUpstreamOverride, syncUpstream } from '../hermes/upstreamSync.ts'
 
 const HOUR = 3_600_000
 
@@ -43,6 +45,8 @@ async function runPendingReviews(api: Api, log: string[]) {
 export async function runTask(api: Api, codeSource: string) {
   const log: string[] = [`Hermes task ${APP_VERSION} (${codeSource} code)`]
   await migrate(api)
+  await loadUpstreamOverride(api)
+  await applyEngineChoice(api)
   const step = async (name: string, fn: () => Promise<unknown>) => {
     try {
       await fn()
@@ -51,6 +55,10 @@ export async function runTask(api: Api, codeSource: string) {
       log.push(`${name} failed: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
+  await step('hermes-agent', async () => {
+    const result = await syncUpstream(api)
+    if (result.status === 'updated') log.push(`Hermes Agent prompts updated to ${result.commit?.slice(0, 7)}`)
+  })
   await step('cron', () => runCronJobs(api, log))
   await step('reviews', () => runPendingReviews(api, log))
   await step('curator', async () => {

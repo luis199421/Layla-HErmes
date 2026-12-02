@@ -44,6 +44,17 @@ Pídele a Hermes "recuérdame beber agua cada 2 horas" o "cada lunes a las 9 res
   3 veces cada 15 minutos.
 - Las ejecuciones de cron no pueden crear más tareas cron ni instalar skills.
 
+## Modelo
+
+Una mini-app no puede descargar ni cargar modelos: eso se hace en Layla. Lo que Hermes sí hace:
+
+- Si el modelo no responde (error o 3 minutos sin respuesta), prueba los motores de inferencia que Layla
+  tiene configurados (primero los que se llaman Hermes, luego los locales), se queda con el que responda
+  y repite tu mensaje.
+- Si ninguno responde, muestra qué modelo descargar según la memoria del teléfono (Hermes 4 14B Q4_K_M,
+  9 GB; o Hermes 3 8B Q4_K_M, 4,9 GB), con botón de descarga, pasos para cargarlo en Layla y "Reintentar".
+- En Estado → Modelo puedes elegir el motor y probarlo.
+
 ## Cómo se actualiza solo
 
 0. **La versión HTML** (`downloads/hermes.html`): al abrirse consulta `downloads/version.json` en GitHub; si hay
@@ -52,7 +63,10 @@ Pídele a Hermes "recuérdame beber agua cada 2 horas" o "cada lunes a las 9 res
    `https://luis199421.github.io/Layla-HErmes/`. Cada vez que abres Hermes, Layla carga la última versión.
 2. **La tarea en segundo plano** (`task.js`): antes de cada ejecución descarga `task-core.js`
    de ese mismo sitio; sin internet usa la copia incluida.
-3. **Hermes original**: la GitHub Action `sync-upstream.yml` revisa cada lunes el repositorio de
+3. **Hermes original, desde la app**: una vez al día (y con **Estado → Actualizar desde GitHub**) la app consulta
+   el último commit de NousResearch/hermes-agent, descarga sus archivos Python, extrae los prompts
+   (`src/hermes/pyconst.ts`, mismo resultado que `scripts/sync_upstream.py`) y los aplica al momento.
+   Además, la GitHub Action `sync-upstream.yml` revisa cada lunes el repositorio de
    Nous Research. Si cambiaron los prompts, sube la versión, pasa las pruebas, hace commit en `main`
    y vuelve a publicar. Los teléfonos lo reciben por 1 y 2.
 4. **El agente**: aprende solo de tus conversaciones (memoria y skills), igual que el original.

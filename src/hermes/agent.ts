@@ -29,6 +29,16 @@ export const DEFAULTS = {
   skillNudgeInterval: 5,
   maxIterations: 12,
   historyChars: 12000,
+  /** With nothing streamed for this long, the model is treated as not loaded (port addition). */
+  firstTokenTimeoutMs: 180_000,
+}
+
+/** Thrown when the model produced nothing at all within firstTokenTimeoutMs. */
+export class ModelTimeoutError extends Error {
+  constructor(seconds: number) {
+    super(`The model did not answer within ${seconds} s (is a model loaded in Layla?).`)
+    this.name = 'ModelTimeoutError'
+  }
 }
 
 /** Tool calling needs Layla 7.5.0 or newer (7.5.0-alpha counts). */
@@ -45,6 +55,7 @@ export async function loadSettings(api: Api) {
     skillNudgeInterval: await getNumberSetting(api, 'skills.creation_nudge_interval', DEFAULTS.skillNudgeInterval),
     maxIterations: await getNumberSetting(api, 'agent.max_iterations', DEFAULTS.maxIterations),
     historyChars: await getNumberSetting(api, 'agent.history_chars', DEFAULTS.historyChars),
+    firstTokenTimeoutMs: await getNumberSetting(api, 'agent.first_token_timeout_ms', DEFAULTS.firstTokenTimeoutMs),
   }
 }
 
@@ -140,6 +151,8 @@ export interface TurnOptions {
   historyChars?: number
   /** Count this turn for the memory/skill nudges (false for the review fork itself). */
   countNudges?: boolean
+  /** Streaming only: give up when nothing at all arrives for this long. */
+  firstTokenTimeoutMs?: number
   memoryNudgeInterval?: number
   skillNudgeInterval?: number
 }
@@ -169,6 +182,7 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
     countNudges = true,
     memoryNudgeInterval = DEFAULTS.memoryNudgeInterval,
     skillNudgeInterval = DEFAULTS.skillNudgeInterval,
+    firstTokenTimeoutMs = DEFAULTS.firstTokenTimeoutMs,
   } = opts
 
   // turn_context._tick_memory_nudge: decided when the turn starts.
@@ -211,16 +225,43 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
     const request = { messages, ...(offerTools ? { tools } : {}), signal }
     let completion
     if (onProgress) {
-      const stream = api.chat.completions.stream(request)
+      // A model that never starts (none loaded, engine stuck) would hang the chat forever:
+      // abort when nothing at all has arrived after firstTokenTimeoutMs.
+      const local = new AbortController()
+      const follow = () => local.abort()
+      signal?.addEventListener('abort', follow)
+      let timedOut = false
+      let timer: ReturnType<typeof setTimeout> | null = firstTokenTimeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true
+            local.abort()
+          }, firstTokenTimeoutMs)
+        : null
+      const alive = () => {
+        if (timer) clearTimeout(timer)
+        timer = null
+      }
+      const stream = api.chat.completions.stream({ ...request, signal: local.signal })
+      stream.on('chunk', alive)
       stream.on('content', (_d: string, snapshot: string) => {
+        alive()
         draft.content = snapshot
         onProgress([...added])
       })
       stream.on('reasoning', (_d: string, snapshot: string) => {
+        alive()
         draft.reasoning = snapshot
         onProgress([...added])
       })
-      completion = await stream.finalChatCompletion()
+      try {
+        completion = await stream.finalChatCompletion()
+      } catch (error) {
+        if (timedOut) throw new ModelTimeoutError(Math.round(firstTokenTimeoutMs / 1000))
+        throw error
+      } finally {
+        alive()
+        signal?.removeEventListener('abort', follow)
+      }
     } else {
       // Nobody is watching (background task, cron, review without UI): the SDK recommends
       // non-streaming completions for headless runs.

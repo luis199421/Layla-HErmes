@@ -4,7 +4,10 @@ import { DEFAULTS } from '../hermes/agent.ts'
 import { cronjobTool, listJobs, type CronJob } from '../hermes/cron.ts'
 import { backgroundTaskState, type TaskInstallState } from './backgroundTask.ts'
 import { MemoryStore } from '../hermes/memory.ts'
-import { prompt, UPSTREAM_COMMIT } from '../hermes/prompts.ts'
+import { prompt } from '../hermes/prompts.ts'
+import { chooseEngine, listEngines, recommendedModel, testModel } from '../hermes/model.ts'
+import { syncUpstream, upstreamState, type UpstreamState } from '../hermes/upstreamSync.ts'
+import { openExternal } from './openExternal.ts'
 import { APP_VERSION, SITE_URL, checkModelReleases } from '../hermes/updates.ts'
 import { applyBuild, findNewerBuild } from '../selfUpdate.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
@@ -69,6 +72,14 @@ export function StatusView(props: {
   const [endReview, setEndReview] = useState(true)
   const [language, setLanguage] = useState('auto')
   const [taskState, setTaskState] = useState<TaskInstallState | null>(null)
+  const [engines, setEngines] = useState<string[] | null>(null)
+  const [engineChoice, setEngineChoice] = useState('auto')
+  const [modelMessage, setModelMessage] = useState<string | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [upstream, setUpstream] = useState<UpstreamState | null>(null)
+  const [upstreamMessage, setUpstreamMessage] = useState<string | null>(null)
+  const [syncing, setSyncing] = useState(false)
+  const model = recommendedModel((navigator as Navigator & { deviceMemory?: number }).deviceMemory)
   const isAutoUpdate = typeof location !== 'undefined' && location.href.startsWith(SITE_URL)
 
   const load = useCallback(async () => {
@@ -85,6 +96,9 @@ export function StatusView(props: {
     setEndReview((await getSetting(api, 'review.on_session_end')) !== 'false')
     setLanguage((await getSetting(api, 'ui.language')) ?? 'auto')
     setTaskState(isAutoUpdate ? 'installed' : await backgroundTaskState(api))
+    setUpstream(await upstreamState(api))
+    setEngineChoice((await getSetting(api, 'engine.choice')) || 'auto')
+    setEngines(await listEngines(api))
   }, [api, isAutoUpdate])
   useEffect(() => {
     // load() is async: its setState calls happen after awaits, not synchronously in the effect.
@@ -138,8 +152,6 @@ export function StatusView(props: {
             {APP_VERSION}
             {latest && latest !== APP_VERSION ? ` → ${t('status.available', { version: latest })}` : ''}
           </span>
-          <span>{t('status.prompts')}</span>
-          <span>{UPSTREAM_COMMIT ? <code>{UPSTREAM_COMMIT.slice(0, 7)}</code> : t('status.builtin')}</span>
           <span>Layla</span>
           <span>
             {appVersion ?? '—'} {toolsOk ? t('status.toolsOk') : t('status.toolsNo')}
@@ -178,6 +190,86 @@ export function StatusView(props: {
             {t('status.updateNow', { version: newer.version })}
           </button>
         )}
+      </section>
+
+      <section className="card">
+        <b>{t('model.title')}</b>
+        <div className="kv">
+          <span>{t('model.engine')}</span>
+          <span>
+            <select
+              value={engineChoice}
+              onChange={async (e) => {
+                setEngineChoice(e.target.value)
+                await chooseEngine(api, e.target.value === 'auto' ? null : e.target.value)
+                setModelMessage(null)
+              }}
+            >
+              <option value="auto">{t('model.engineAuto')}</option>
+              {(engines ?? []).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </span>
+        </div>
+        {engines && engines.length === 0 && <small className="muted">{t('model.noEngines')}</small>}
+        <div className="row wrap">
+          <button
+            className="primary"
+            disabled={testing}
+            onClick={async () => {
+              setTesting(true)
+              setModelMessage(null)
+              const result = await testModel(api)
+              setModelMessage(result.ok ? t('model.ok') : t('model.error', { message: result.error ?? '' }))
+              setTesting(false)
+            }}
+          >
+            {testing ? t('model.testing') : t('model.test')}
+          </button>
+          <button className="chip" onClick={() => openExternal(model.url)}>
+            {t('model.download', { name: model.name })}
+          </button>
+        </div>
+        {modelMessage && <small className="muted">{modelMessage}</small>}
+        <small className="muted">{t('model.recommended', { name: model.name, size: model.sizeGb })}</small>
+      </section>
+
+      <section className="card">
+        <b>{t('upstream.title')}</b>
+        {upstream && (
+          <small className="muted">
+            {upstream.commit ? t('upstream.commit', { commit: upstream.commit.slice(0, 7) }) : t('upstream.bundled')}
+            {' · '}
+            {upstream.syncedAt ? t('upstream.synced', { when: new Date(upstream.syncedAt).toLocaleString() }) : t('upstream.bundled')}
+          </small>
+        )}
+        <button
+          className="primary"
+          disabled={syncing}
+          onClick={async () => {
+            setSyncing(true)
+            setUpstreamMessage(t('upstream.checking'))
+            try {
+              const result = await syncUpstream(api, { force: true })
+              setUpstreamMessage(
+                result.status === 'updated'
+                  ? t('upstream.updated', { commit: (result.commit ?? '').slice(0, 7), n: result.changed.length })
+                  : t('upstream.upToDate', { commit: (result.commit ?? '').slice(0, 7) }),
+              )
+              void load()
+            } catch (error) {
+              setUpstreamMessage(t('upstream.failed', { message: error instanceof Error ? error.message : String(error) }))
+            } finally {
+              setSyncing(false)
+            }
+          }}
+        >
+          {syncing ? t('upstream.checking') : t('upstream.check')}
+        </button>
+        {upstreamMessage && <small className="muted">{upstreamMessage}</small>}
       </section>
 
       <section className="card">

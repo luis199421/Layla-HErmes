@@ -23,8 +23,10 @@ interface Schema {
   parameters: Record<string, unknown>
 }
 
+// Descriptions that come from upstream are read when the tools are offered (not at import
+// time), so prompts synced from the official repository apply right away.
 const ALL_SCHEMAS: Schema[] = [
-  { ...MEMORY_SCHEMA, description: prompt('MEMORY_TOOL_DESCRIPTION') || MEMORY_SCHEMA.description },
+  MEMORY_SCHEMA,
   SKILLS_LIST_SCHEMA,
   SKILL_VIEW_SCHEMA,
   SKILL_MANAGE_SCHEMA,
@@ -33,7 +35,7 @@ const ALL_SCHEMAS: Schema[] = [
   EXECUTE_CODE_SCHEMA,
   WEB_EXTRACT_SCHEMA,
   SESSION_SEARCH_SCHEMA,
-  { ...TODO_SCHEMA, description: prompt('TODO_TOOL_DESCRIPTION') || TODO_SCHEMA.description },
+  TODO_SCHEMA,
   CRONJOB_SCHEMA,
 ]
 
@@ -55,10 +57,16 @@ export const EMOJI: Record<string, string> = {
 export const REVIEW_TOOLS = ['memory', 'skills_list', 'skill_view', 'skill_manage']
 export const ALL_TOOLS = ALL_SCHEMAS.map((s) => s.name)
 
+function liveDescription(s: Schema): string {
+  if (s.name === 'memory') return prompt('MEMORY_TOOL_DESCRIPTION') || s.description
+  if (s.name === 'todo_list') return prompt('TODO_TOOL_DESCRIPTION') || s.description
+  return s.description
+}
+
 export function toolDefinitions(names: string[] = ALL_TOOLS) {
   return ALL_SCHEMAS.filter((s) => names.includes(s.name)).map((s) => ({
     type: 'function' as const,
-    function: { name: s.name, description: s.description, parameters: s.parameters },
+    function: { name: s.name, description: liveDescription(s), parameters: s.parameters },
   }))
 }
 

@@ -254,12 +254,13 @@ export const COMBINED_REVIEW_PROMPT =
   'either, say \'Nothing to save.\' and stop — but don\'t reach for that conclusion as a default.'
 
 // --- self-update: prefer the text synced from upstream Hermes Agent ---
-// scripts/sync_upstream.py (run weekly by .github/workflows/sync-upstream.yml) writes
-// upstream.json from the latest NousResearch/hermes-agent source. When a key is present
-// there, it wins over the hand-ported copy above.
+// Order of preference for each prompt:
+//   1. synced in the app from NousResearch/hermes-agent (upstreamSync.ts, stored in the DB);
+//   2. upstream.json, extracted at build time by scripts/sync_upstream.py;
+//   3. the hand-ported copy above.
 import upstream from './upstream.json'
 
-type UpstreamKey =
+export type UpstreamKey =
   | 'DEFAULT_AGENT_IDENTITY'
   | 'SESSION_SEARCH_GUIDANCE'
   | 'SKILLS_GUIDANCE'
@@ -278,9 +279,26 @@ const LOCAL: Partial<Record<UpstreamKey, string>> = {
   COMBINED_REVIEW_PROMPT,
 }
 
+let override: Partial<Record<string, string>> = {}
+let overrideCommit: string | null = null
+
+/** Installs prompts synced at runtime from the official repository. */
+export function setUpstreamOverride(prompts: Partial<Record<string, string>>, commit: string | null) {
+  override = { ...prompts }
+  overrideCommit = commit
+}
+
 export function prompt(key: UpstreamKey): string {
+  const live = override[key]
+  if (live && live.trim()) return live
   const synced = (upstream as { prompts?: Record<string, string> }).prompts?.[key]
   return synced && synced.trim() ? synced : (LOCAL[key] ?? '')
 }
 
+/** Commit of the bundled upstream.json (build time). */
 export const UPSTREAM_COMMIT: string | null = (upstream as { commit?: string | null }).commit ?? null
+
+/** Commit the prompts in use come from (runtime sync wins over the bundled copy). */
+export function activeUpstreamCommit(): string | null {
+  return overrideCommit ?? UPSTREAM_COMMIT
+}

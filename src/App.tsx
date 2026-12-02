@@ -7,6 +7,8 @@ import { MemoryView } from './ui/MemoryView.tsx'
 import { StatusView } from './ui/StatusView.tsx'
 import { HistoryDrawer } from './ui/HistoryDrawer.tsx'
 import { useT, type Key } from './i18n.ts'
+import { recommendedModel } from './hermes/model.ts'
+import { openExternal } from './ui/openExternal.ts'
 
 type Tab = 'chat' | 'skills' | 'memory' | 'status'
 
@@ -37,7 +39,9 @@ export default function App() {
                   ? t('status.reviewing', { what: t(hermes.status.label) })
                   : hermes.status.kind === 'cron'
                     ? t('status.cronRunning', { name: hermes.status.name })
-                    : t('status.idle')}
+                    : hermes.status.kind === 'recovering'
+                      ? t('status.recovering')
+                      : t('status.idle')}
             </div>
           </div>
         </div>
@@ -100,7 +104,7 @@ function ChatView({ hermes }: { hermes: ReturnType<typeof useHermes> }) {
   const [text, setText] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const messages = [...(hermes.session?.messages ?? []), ...hermes.draft]
-  const busy = hermes.status.kind === 'thinking'
+  const busy = hermes.status.kind === 'thinking' || hermes.status.kind === 'recovering'
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
@@ -130,6 +134,9 @@ function ChatView({ hermes }: { hermes: ReturnType<typeof useHermes> }) {
         ))}
       </div>
       {hermes.status.kind === 'error' && <div className="banner error">{hermes.status.message}</div>}
+      {hermes.status.kind === 'noModel' && (
+        <NoModelCard error={hermes.status.error} tried={hermes.status.tried} onRetry={() => void hermes.retryLast()} />
+      )}
       <div className="composer">
         <textarea
           value={text}
@@ -173,6 +180,47 @@ function Message({ m }: { m: ChatMsg }) {
       )}
       {open && m.reasoning && <div className="reasoning">{m.reasoning}</div>}
       {m.content}
+    </div>
+  )
+}
+
+function NoModelCard(props: { error?: string; tried: string[]; onRetry: () => void }) {
+  const t = useT()
+  const [copied, setCopied] = useState(false)
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+  const model = recommendedModel(memory)
+  return (
+    <div className="banner warn model-card">
+      <b>{t('model.missingTitle')}</b>
+      <p>{t('model.missingBody')}</p>
+      <ol>
+        <li>{t('model.step1', { name: model.name, size: model.sizeGb })}</li>
+        <li>{t('model.step2')}</li>
+        <li>{t('model.step3')}</li>
+      </ol>
+      <div className="row wrap">
+        <button className="primary" onClick={() => openExternal(model.url)}>
+          {t('model.download', { name: model.name })}
+        </button>
+        <button
+          className="chip"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(model.url)
+              setCopied(true)
+            } catch {
+              window.prompt('', model.url)
+            }
+          }}
+        >
+          {copied ? t('model.copied') : t('model.copy')}
+        </button>
+        <button className="chip" onClick={props.onRetry}>
+          {t('model.retry')}
+        </button>
+      </div>
+      {props.tried.length > 0 && <small>{t('model.tried', { names: props.tried.join(', ') })}</small>}
+      {props.error && <small>{t('model.error', { message: props.error })}</small>}
     </div>
   )
 }
