@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
-import { exec, getSetting, recentActivity, setSetting, type Activity, type Api } from '../hermes/db.ts'
+import { exec, getSetting, recentActivity, readFile, setSetting, sql, type Activity, type Api } from '../hermes/db.ts'
 import { DEFAULTS } from '../hermes/agent.ts'
 import { listJobs, type CronJob } from '../hermes/cron.ts'
+import { MemoryStore } from '../hermes/memory.ts'
 import { prompt, UPSTREAM_COMMIT } from '../hermes/prompts.ts'
 import { APP_VERSION, SITE_URL, checkModelReleases } from '../hermes/updates.ts'
 import { applyBuild, findNewerBuild } from '../selfUpdate.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
+import { LANGUAGES, resolveLang, setLang, t as translate, useT, type Lang } from '../i18n.ts'
 
 const ACTIVITY_ICON: Record<string, string> = {
   review: '💾',
   skill_created: '✨',
   skill_improved: '⬆️',
+  skill_installed: '📦',
   skill_archived: '🗄️',
   skill_deleted: '🗑',
   curator: '🧹',
@@ -20,29 +23,55 @@ const ACTIVITY_ICON: Record<string, string> = {
   task: '🌙',
 }
 
+interface Stats {
+  skills: number
+  improvements: number
+  memories: number
+  reviews: number
+}
+
+async function learningStats(api: Api): Promise<Stats> {
+  const count = async (query: string) => Number((await sql(api, query))[0]?.n ?? 0)
+  const memories = MemoryStore.parse(await readFile(api, 'memories/MEMORY.md')).length + MemoryStore.parse(await readFile(api, 'memories/USER.md')).length
+  return {
+    skills: await count("SELECT COUNT(*) AS n FROM skill_meta WHERE state != 'archived'"),
+    improvements: await count("SELECT COUNT(*) AS n FROM skill_history WHERE action IN ('patch', 'edit', 'write_file', 'create')"),
+    memories,
+    reviews: Number(await getSetting(api, 'stats.reviews')) || 0,
+  }
+}
+
 export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion: string | null; toolsOk: boolean }) {
+  const t = useT()
   const [activity, setActivity] = useState<Activity[]>([])
   const [jobs, setJobs] = useState<CronJob[]>([])
+  const [stats, setStats] = useState<Stats | null>(null)
   const [latest, setLatest] = useState<string | null>(null)
   const [taskRun, setTaskRun] = useState<{ at: number; source: string; version: string } | null>(null)
   const [checking, setChecking] = useState(false)
   const [newer, setNewer] = useState<{ version: string; base: string } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [savedMessage, setSavedMessage] = useState<string | null>(null)
   const [soul, setSoul] = useState('')
   const [memInterval, setMemInterval] = useState(String(DEFAULTS.memoryNudgeInterval))
   const [skillInterval, setSkillInterval] = useState(String(DEFAULTS.skillNudgeInterval))
+  const [endReview, setEndReview] = useState(true)
+  const [language, setLanguage] = useState('auto')
   const isAutoUpdate = typeof location !== 'undefined' && location.href.startsWith(SITE_URL)
 
   const load = useCallback(async () => {
     setActivity(await recentActivity(api))
     setJobs(await listJobs(api))
+    setStats(await learningStats(api))
     const l = await getSetting(api, 'update.latest')
     setLatest(l ? JSON.parse(l).version : null)
-    const t = await getSetting(api, 'task.last_run')
-    setTaskRun(t ? JSON.parse(t) : null)
+    const run = await getSetting(api, 'task.last_run')
+    setTaskRun(run ? JSON.parse(run) : null)
     setSoul((await getSetting(api, 'soul')) ?? '')
     setMemInterval((await getSetting(api, 'memory.nudge_interval')) ?? String(DEFAULTS.memoryNudgeInterval))
     setSkillInterval((await getSetting(api, 'skills.creation_nudge_interval')) ?? String(DEFAULTS.skillNudgeInterval))
+    setEndReview((await getSetting(api, 'review.on_session_end')) !== 'false')
+    setLanguage((await getSetting(api, 'ui.language')) ?? 'auto')
   }, [api])
   useEffect(() => {
     // load() is async: its setState calls happen after awaits, not synchronously in the effect.
@@ -59,14 +88,14 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
       const skills = await updateInstalledSkills(api)
       const models = await checkModelReleases(api, { notifyUser: false }).catch(() => null)
       setMessage(
-        (build ? `Hay una versión nueva de Hermes: ${build.version}.` : `Hermes está al día (${APP_VERSION}).`) +
-          (skills.updated.length ? ` Skills actualizadas: ${skills.updated.join(', ')}.` : '') +
-          (skills.keptLocal.length ? ` Con cambios de Hermes (no se tocaron): ${skills.keptLocal.join(', ')}.` : '') +
-          (models?.newModels.length ? ` Modelos nuevos: ${models.newModels.join(', ')}.` : ''),
+        (build ? t('status.newVersion', { version: build.version }) : t('status.upToDate', { version: APP_VERSION })) +
+          (skills.updated.length ? t('status.skillsUpdated', { names: skills.updated.join(', ') }) : '') +
+          (skills.keptLocal.length ? t('status.keptLocal', { names: skills.keptLocal.join(', ') }) : '') +
+          (models?.newModels.length ? t('status.newModels', { names: models.newModels.join(', ') }) : ''),
       )
       void load()
     } catch (error) {
-      setMessage(`No se pudo comprobar: ${error instanceof Error ? error.message : String(error)}`)
+      setMessage(t('status.checkFailed', { message: error instanceof Error ? error.message : String(error) }))
     } finally {
       setChecking(false)
     }
@@ -74,55 +103,80 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
 
   return (
     <div className="panel">
+      {stats && (
+        <section className="card">
+          <b>{t('status.learning')}</b>
+          <span className="muted">
+            {t('status.learnStats', {
+              skills: stats.skills,
+              improvements: stats.improvements,
+              memories: stats.memories,
+              reviews: stats.reviews,
+            })}
+          </span>
+        </section>
+      )}
+
       <section className="card">
-        <b>Versión</b>
+        <b>{t('status.version')}</b>
         <div className="kv">
-          <span>Hermes (este port)</span>
-          <span>{APP_VERSION}{latest && latest !== APP_VERSION ? ` → ${latest} disponible` : ''}</span>
-          <span>Prompts de Hermes Agent</span>
-          <span>{UPSTREAM_COMMIT ? <code>{UPSTREAM_COMMIT.slice(0, 7)}</code> : 'copia integrada'}</span>
-          <span>Layla</span>
-          <span>{appVersion ?? '—'} {toolsOk ? '✓ herramientas' : '✗ sin herramientas'}</span>
-          <span>Actualización</span>
-          <span>{isAutoUpdate ? 'automática (GitHub Pages)' : 'automática al abrir (GitHub)'}</span>
-          <span>Tarea en 2º plano</span>
+          <span>{t('status.thisPort')}</span>
           <span>
-            {taskRun ? `${new Date(taskRun.at).toLocaleString()} (${taskRun.source === 'remote' ? 'código actualizado' : 'código incluido'})` : 'aún no se ha ejecutado'}
+            {APP_VERSION}
+            {latest && latest !== APP_VERSION ? ` → ${t('status.available', { version: latest })}` : ''}
+          </span>
+          <span>{t('status.prompts')}</span>
+          <span>{UPSTREAM_COMMIT ? <code>{UPSTREAM_COMMIT.slice(0, 7)}</code> : t('status.builtin')}</span>
+          <span>Layla</span>
+          <span>
+            {appVersion ?? '—'} {toolsOk ? t('status.toolsOk') : t('status.toolsNo')}
+          </span>
+          <span>{t('status.update')}</span>
+          <span>{isAutoUpdate ? t('status.updatePages') : t('status.updateOpen')}</span>
+          <span>{t('status.task')}</span>
+          <span>
+            {taskRun
+              ? `${new Date(taskRun.at).toLocaleString()} (${taskRun.source === 'remote' ? t('status.taskRemote') : t('status.taskBundled')})`
+              : t('status.taskNever')}
           </span>
         </div>
         <button className="primary" onClick={checkNow} disabled={checking}>
-          {checking ? 'Comprobando…' : 'Buscar actualizaciones'}
+          {checking ? t('status.checking') : t('status.check')}
         </button>
         {message && <p className="muted">{message}</p>}
         {newer && (
           <button
             className="primary"
             onClick={async () => {
-              setMessage('Descargando…')
-              if (!(await applyBuild(newer))) setMessage('La descarga no es válida; se intentará de nuevo al abrir.')
+              setMessage(t('status.downloading'))
+              if (!(await applyBuild(newer))) setMessage(t('status.badDownload'))
             }}
           >
-            Actualizar a {newer.version} ahora
+            {t('status.updateNow', { version: newer.version })}
           </button>
         )}
       </section>
 
       <section className="card">
-        <b>Tareas programadas (cron)</b>
-        {jobs.length === 0 && <p className="muted">Pídele a Hermes “recuérdame…” o “cada mañana…” para crear una.</p>}
+        <b>{t('status.cronTitle')}</b>
+        {jobs.length === 0 && <p className="muted">{t('status.cronEmpty')}</p>}
         {jobs.map((j) => (
           <div key={j.id} className="history-row">
             <div>
               <b>{j.name ?? j.prompt.slice(0, 40)}</b> <small className="muted">{j.schedule}</small>
               <br />
               <small className="muted">
-                {j.paused ? 'pausada' : j.next_run_at ? `próxima: ${new Date(j.next_run_at).toLocaleString()}` : 'terminada'}
-                {j.last_status ? ` · última: ${j.last_status}` : ''}
+                {j.paused
+                  ? t('status.cronPaused')
+                  : j.next_run_at
+                    ? t('status.cronNext', { when: new Date(j.next_run_at).toLocaleString() })
+                    : t('status.cronDone')}
+                {j.last_status ? t('status.cronLast', { status: j.last_status }) : ''}
               </small>
             </div>
             <button
               className="ghost small"
-              aria-label="Borrar tarea"
+              aria-label={t('status.cronDelete')}
               onClick={async () => {
                 await exec(api, 'DELETE FROM cron_jobs WHERE id = ?', [j.id])
                 void load()
@@ -135,35 +189,62 @@ export function StatusView({ api, appVersion, toolsOk }: { api: Api; appVersion:
       </section>
 
       <section className="card">
-        <b>Personalidad (SOUL.md)</b>
-        <small className="muted">Vacío = la de Hermes Agent original.</small>
-        <textarea className="editor short" value={soul} placeholder={prompt('DEFAULT_AGENT_IDENTITY')} onChange={(e) => setSoul(e.target.value)} />
+        <b>{t('status.soulTitle')}</b>
+        <small className="muted">{t('status.soulHelp')}</small>
+        <textarea
+          className="editor short"
+          value={soul}
+          placeholder={prompt('DEFAULT_AGENT_IDENTITY')}
+          onChange={(e) => setSoul(e.target.value)}
+        />
         <div className="kv">
-          <span>Revisar memoria cada</span>
+          <span>{t('status.language')}</span>
           <span>
-            <input className="num" value={memInterval} onChange={(e) => setMemInterval(e.target.value)} inputMode="numeric" /> turnos
+            <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+              <option value="auto">{t('status.languageAuto')}</option>
+              {(Object.keys(LANGUAGES) as Lang[]).map((code) => (
+                <option key={code} value={code}>
+                  {LANGUAGES[code]}
+                </option>
+              ))}
+            </select>
           </span>
-          <span>Revisar skills cada</span>
+          <span>{t('status.memEvery')}</span>
           <span>
-            <input className="num" value={skillInterval} onChange={(e) => setSkillInterval(e.target.value)} inputMode="numeric" /> iteraciones
+            <input className="num" value={memInterval} onChange={(e) => setMemInterval(e.target.value)} inputMode="numeric" />{' '}
+            {t('status.turns')}
+          </span>
+          <span>{t('status.skillEvery')}</span>
+          <span>
+            <input className="num" value={skillInterval} onChange={(e) => setSkillInterval(e.target.value)} inputMode="numeric" />{' '}
+            {t('status.iterations')}
           </span>
         </div>
+        <label className="pick">
+          <input type="checkbox" checked={endReview} onChange={(e) => setEndReview(e.target.checked)} />
+          <span>{t('status.endReview')}</span>
+        </label>
         <button
           className="primary"
           onClick={async () => {
             await setSetting(api, 'soul', soul)
             await setSetting(api, 'memory.nudge_interval', String(Math.max(0, Number(memInterval) || 0)))
             await setSetting(api, 'skills.creation_nudge_interval', String(Math.max(0, Number(skillInterval) || 0)))
-            setMessage('Ajustes guardados.')
+            await setSetting(api, 'review.on_session_end', endReview ? 'true' : 'false')
+            await setSetting(api, 'ui.language', language)
+            const lang = resolveLang(language)
+            setLang(lang)
+            setSavedMessage(translate('status.saved', {}, lang))
           }}
         >
-          Guardar ajustes
+          {t('status.save')}
         </button>
+        {savedMessage && <small className="muted">{savedMessage}</small>}
       </section>
 
       <section className="card">
-        <b>Lo que Hermes ha hecho solo</b>
-        {activity.length === 0 && <p className="muted">Nada todavía.</p>}
+        <b>{t('status.activityTitle')}</b>
+        {activity.length === 0 && <p className="muted">{t('status.activityEmpty')}</p>}
         {activity.map((a) => (
           <div key={a.id} className="activity">
             <span>{ACTIVITY_ICON[a.kind] ?? '•'}</span>

@@ -8,6 +8,7 @@ import { expandSlashSkill, loadSettings, runConversation, supportsTools } from '
 import { MemoryStore } from '../hermes/memory.ts'
 import { runBackgroundReview } from '../hermes/review.ts'
 import { createSession, getSession, latestSession, saveSession, type ChatMsg, type Session } from '../hermes/sessions.ts'
+import { phoneLocale, resolveLang, setLang, t, type Key } from '../i18n.ts'
 
 export const layla = new LaylaSDK()
 
@@ -15,7 +16,7 @@ export type Status =
   | { kind: 'loading' }
   | { kind: 'idle' }
   | { kind: 'thinking' }
-  | { kind: 'reviewing'; label: string }
+  | { kind: 'reviewing'; label: Key }
   | { kind: 'error'; message: string }
 
 export function useHermes() {
@@ -28,6 +29,9 @@ export function useHermes() {
   const turnAbort = useRef<AbortController | null>(null)
   const reviewAbort = useRef<AbortController | null>(null)
   const sessionRef = useRef<Session | null>(null)
+  // Initialise once: a second run (React StrictMode, a remount) would load a stale copy of
+  // the session over the one being used.
+  const initStarted = useRef(false)
 
   const openSession = useCallback(async (s: Session) => {
     // Memory is frozen into the prompt at session start, as in Hermes.
@@ -38,9 +42,14 @@ export function useHermes() {
   }, [])
 
   useEffect(() => {
+    if (initStarted.current) return
+    initStarted.current = true
     ;(async () => {
       try {
         await migrate(layla)
+        // Language: follow the phone unless the user picked one in Status.
+        setLang(resolveLang(await getSetting(layla, 'ui.language')))
+        await setSetting(layla, 'ui.locale', phoneLocale())
         const ctx = await layla.contextual.getExecutionContext()
         setAppVersion(ctx.app_version)
         setToolsOk(supportsTools(ctx.app_version))
@@ -70,7 +79,7 @@ export function useHermes() {
       if (!pending) return
       const controller = new AbortController()
       reviewAbort.current = controller
-      const label = pending.memory && pending.skills ? 'memoria y skills' : pending.memory ? 'memoria' : 'skills'
+      const label: Key = pending.memory && pending.skills ? 'review.both' : pending.memory ? 'review.memory' : 'review.skills'
       setStatus({ kind: 'reviewing', label })
       try {
         const result = await runBackgroundReview({
@@ -84,11 +93,12 @@ export function useHermes() {
           signal: controller.signal,
         })
         s.state.pendingReview = undefined
+        s.state.turnsSinceReview = 0
         if (result?.actions.length) {
           s.messages.push({
             role: 'assistant',
             hidden: true,
-            content: `💾 Hermes aprendió de esta conversación:\n${result.actions.map((a) => `• ${a}`).join('\n')}`,
+            content: `${t('learned')}\n${result.actions.map((a) => `• ${a}`).join('\n')}`,
           })
         }
         await persist(s)
@@ -112,6 +122,7 @@ export function useHermes() {
       const settings = await loadSettings(layla)
       const content = await expandSlashSkill(layla, text.trim(), s.state)
       s.messages.push({ role: 'user', content, ...(content !== text.trim() ? { summary: text.trim() } : {}) })
+      s.state.turnsSinceReview = (s.state.turnsSinceReview ?? 0) + 1
       await persist(s)
 
       const controller = new AbortController()
@@ -161,19 +172,51 @@ export function useHermes() {
     reviewAbort.current?.abort()
   }, [])
 
+  /**
+   * Port addition, to make Hermes more self-improving on a phone where chats are short:
+   * when a conversation with real back-and-forth ends (new chat, switching, leaving the
+   * app), it gets a full memory + skills review even if the nudge counters were not due.
+   */
+  const markEnded = useCallback(async (s: Session | null) => {
+    if (!s || s.state.pendingReview || (s.state.turnsSinceReview ?? 0) < 2) return false
+    if ((await getSetting(layla, 'review.on_session_end')) === 'false') return false
+    s.state.pendingReview = { memory: true, skills: true }
+    await saveSession(layla, s)
+    return true
+  }, [])
+
+  const leaveSession = useCallback(
+    async (next: Session) => {
+      const previous = sessionRef.current
+      stop()
+      await markEnded(previous)
+      await openSession(next)
+      // Learn from the conversation that just ended while the user reads the new one.
+      if (previous && previous.id !== next.id && previous.state.pendingReview) void review(previous)
+    },
+    [markEnded, openSession, review, stop],
+  )
+
   const newChat = useCallback(async () => {
-    stop()
-    await openSession(await createSession(layla))
-  }, [openSession, stop])
+    await leaveSession(await createSession(layla))
+  }, [leaveSession])
 
   const switchTo = useCallback(
     async (id: number) => {
-      stop()
       const s = await getSession(layla, id)
-      if (s) await openSession(s)
+      if (s) await leaveSession(s)
     },
-    [openSession, stop],
+    [leaveSession],
   )
+
+  // Leaving Layla: flag the conversation so the background task reviews it.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden' && !turnAbort.current) void markEnded(sessionRef.current)
+    }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [markEnded])
 
   return { session, draft, status, appVersion, toolsOk, send, stop, newChat, switchTo }
 }

@@ -22,9 +22,11 @@ import { toApiMessages, type ChatMsg, type SessionState } from './sessions.ts'
 import { getMeta, skillIndexLines, bumpView, type SkillContext } from './skills.ts'
 import { ALL_TOOLS, runTool, toolDefinitions } from './tools.ts'
 
+// Hermes Agent defaults to 10 and 10. Chats on a phone are short, so this port reviews twice
+// as often (and also at the end of every real conversation, see ui/useHermes.ts).
 export const DEFAULTS = {
-  memoryNudgeInterval: 10,
-  skillNudgeInterval: 10,
+  memoryNudgeInterval: 5,
+  skillNudgeInterval: 5,
   maxIterations: 12,
   historyChars: 12000,
 }
@@ -44,6 +46,23 @@ export async function loadSettings(api: Api) {
     maxIterations: await getNumberSetting(api, 'agent.max_iterations', DEFAULTS.maxIterations),
     historyChars: await getNumberSetting(api, 'agent.history_chars', DEFAULTS.historyChars),
   }
+}
+
+const LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English', es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German', it: 'Italian', zh: 'Chinese',
+  ja: 'Japanese', ko: 'Korean', ru: 'Russian', ar: 'Arabic', hi: 'Hindi', nl: 'Dutch', pl: 'Polish', tr: 'Turkish',
+}
+
+/** [Layla port] Answer in the phone's language unless the user writes in another one. */
+async function languageLine(api: Api): Promise<string> {
+  const choice = await getSetting(api, 'ui.language')
+  const locale = (choice && choice !== 'auto' ? choice : await getSetting(api, 'ui.locale')) || 'en'
+  const code = locale.toLowerCase().split(/[-_]/)[0]
+  const name = LANGUAGE_NAMES[code] ?? locale
+  return (
+    `The user's phone is set to ${name} (${locale}). Reply in the language the user writes in; when that is ` +
+    `unclear (very short messages, scheduled jobs, notifications), use ${name}.`
+  )
 }
 
 function timestampLine(startedAt: number): string {
@@ -85,6 +104,7 @@ export async function buildSystemPrompt(api: Api, memory: MemoryStore, toolNames
     toolNames.includes('skill_view') ? skillsIndexBlock(await skillIndexLines(api)) : '',
     memory.formatForSystemPrompt('memory') ?? '',
     memory.formatForSystemPrompt('user') ?? '',
+    await languageLine(api),
     timestampLine(startedAt),
   ]
   return [...stable, ...volatile].filter((p) => p && p.trim()).join('\n\n')

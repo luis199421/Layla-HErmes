@@ -12,7 +12,7 @@ Lo mismo que el Hermes Agent original, con las partes que tienen sentido en un t
 |---|---|
 | `MEMORY.md` / `USER.md` con límite de caracteres, operaciones `add`/`patch`/`remove` atómicas, snapshot congelado en el system prompt | ✅ igual (`src/hermes/memory.ts`) |
 | Skills (`SKILL.md` + `references/`, `templates/`), `skills_list`, `skill_view`, `skill_manage` con rollback atómico | ✅ igual (`src/hermes/skills.ts`) |
-| Revisión en segundo plano: cada 10 turnos revisa la memoria y cada 10 iteraciones con herramientas revisa las skills, con los prompts originales | ✅ igual (`src/hermes/review.ts`) |
+| Revisión en segundo plano con los prompts originales: memoria cada N turnos y skills cada N iteraciones con herramientas | ✅ (`src/hermes/review.ts`). En el teléfono N = 5 (en el original, 10) y además revisa **al terminar cada conversación** |
 | Curator: skills sin uso → "stale" a los 14 días, archivadas a los 30 | ✅ parte determinista (`src/hermes/curator.ts`) |
 | `session_search`, `todo_list`, `cronjob_manage`, `/nombre-de-skill` | ✅ (`sessions.ts`, `cron.ts`, `agent.ts`) |
 | Personalidad (`SOUL.md`) | ✅ editable en la pestaña Estado |
@@ -21,6 +21,8 @@ Lo mismo que el Hermes Agent original, con las partes que tienen sentido en un t
 | Skills Hub (instalar skills desde GitHub) | ✅ `skills_install` y la pestaña Skills; se actualizan solas salvo que Hermes las haya mejorado (`src/hermes/hub.ts`) |
 | `web_extract` | ✅ (algunas webs bloquean a las apps por CORS) |
 | Terminal, archivos, navegador, MCP, mensajería, voz | ❌ no existen dentro de Layla |
+
+La interfaz está en **español, inglés, portugués, francés, alemán, italiano, chino y japonés**: sigue el idioma del teléfono (o el elegido en Estado), y Hermes responde en el idioma del teléfono salvo que le escribas en otro.
 
 Los prompts se toman **directamente del código de Nous Research** (`src/hermes/upstream.json`,
 generado por `scripts/sync_upstream.py`).

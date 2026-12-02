@@ -248,3 +248,14 @@ describe('sessions, todo, curator, updates', () => {
     expect(prompt('SKILL_REVIEW_PROMPT')).toContain('Review the conversation above and update the skill library')
   })
 })
+
+describe('language', () => {
+  it('tells the model the phone language', async () => {
+    const { api } = await setup()
+    await api.db.executeSql("INSERT INTO settings (key, value) VALUES ('ui.locale', 'es-MX')")
+    const system = await buildSystemPrompt(api, await new MemoryStore(api).load(), ['memory'], Date.now())
+    expect(system).toContain("The user's phone is set to Spanish (es-MX)")
+    await api.db.executeSql("INSERT OR REPLACE INTO settings (key, value) VALUES ('ui.language', 'ja')")
+    expect(await buildSystemPrompt(api, await new MemoryStore(api).load(), ['memory'], Date.now())).toContain('Japanese')
+  })
+})

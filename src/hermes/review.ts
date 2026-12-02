@@ -6,7 +6,7 @@
 // conversation is never touched. On a phone there is one model, so the review runs
 // right after the reply and is cancelled the moment the user sends a new message
 // (cancel_background_review_for_live_turn).
-import { logActivity, type Api } from './db.ts'
+import { getSetting, logActivity, setSetting, type Api } from './db.ts'
 import { runConversation } from './agent.ts'
 import { MemoryStore } from './memory.ts'
 import { prompt } from './prompts.ts'
@@ -100,6 +100,7 @@ export async function runBackgroundReview(opts: {
       }
     })
     .map((m) => m.summary!)
+  await setSetting(api, 'stats.reviews', String((Number(await getSetting(api, 'stats.reviews')) || 0) + 1))
   await logActivity(
     api,
     'review',

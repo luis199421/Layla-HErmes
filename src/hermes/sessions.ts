@@ -33,6 +33,8 @@ export interface SessionState {
   loadedSkills: string[]
   /** A review came due but has not run yet (app closed or user interrupted); task.js finishes it. */
   pendingReview?: { memory: boolean; skills: boolean }
+  /** User turns since the last review; drives the end-of-conversation review (port addition). */
+  turnsSinceReview?: number
 }
 
 export interface Session {

@@ -11,6 +11,7 @@
 // when Nous Research publishes a new Hermes model that could replace the one in Layla.
 import pkg from '../../package.json'
 import { getSetting, logActivity, sql, exec, setSetting, type Api } from './db.ts'
+import { notifyText } from './notifyText.ts'
 
 export const APP_VERSION: string = pkg.version
 export const SITE_URL = 'https://luis199421.github.io/Layla-HErmes/'
@@ -65,7 +66,7 @@ export async function checkAppUpdate(api: Api, { notifyUser = true } = {}) {
   const newer = compareVersions(published.version, APP_VERSION) > 0
   if (newer && notifyUser && (await getSetting(api, 'update.notified')) !== published.version) {
     await setSetting(api, 'update.notified', published.version)
-    await notify(api, `Hermes ${published.version} is available. Open Hermes to update it.`)
+    await notify(api, await notifyText(api, 'appUpdate', { version: published.version }))
     await logActivity(api, 'update', `Hermes ${published.version} available (running ${APP_VERSION})`)
   }
   return { current: APP_VERSION, latest: published.version, newer, published }
@@ -96,7 +97,7 @@ export async function checkModelReleases(api: Api, { notifyUser = true } = {}) {
   if (announce.length) {
     await logActivity(api, 'model', `New Hermes models: ${announce.map((m) => m.id).join(', ')}`)
     if (notifyUser) {
-      await notify(api, `New Hermes model from Nous Research: ${announce[0].id}. Look for a GGUF version to load in Layla.`)
+      await notify(api, await notifyText(api, 'newModel', { id: announce[0].id }))
     }
   }
   return { newModels: announce.map((m) => m.id), latest: models.slice(0, 5).map((m) => m.id) }

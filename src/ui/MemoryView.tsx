@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Api } from '../hermes/db.ts'
 import { ENTRY_DELIMITER, MemoryStore, type Target } from '../hermes/memory.ts'
+import { useT, type Key } from '../i18n.ts'
 
-const SECTIONS: { target: Target; title: string; help: string }[] = [
-  { target: 'user', title: 'USER.md — quién eres', help: 'Tu nombre, preferencias y forma de trabajar.' },
-  { target: 'memory', title: 'MEMORY.md — notas de Hermes', help: 'Datos del entorno y lecciones que aplican siempre.' },
+const SECTIONS: { target: Target; title: Key; help: Key }[] = [
+  { target: 'user', title: 'memory.userTitle', help: 'memory.userHelp' },
+  { target: 'memory', title: 'memory.memTitle', help: 'memory.memHelp' },
 ]
 
 export function MemoryView({ api }: { api: Api }) {
+  const t = useT()
   const [store, setStore] = useState<MemoryStore | null>(null)
   const [, force] = useState(0)
   const load = useCallback(async () => {
@@ -23,12 +25,9 @@ export function MemoryView({ api }: { api: Api }) {
 
   return (
     <div className="panel">
-      <p className="muted">
-        Hermes guarda aquí lo que aplica a todas las conversaciones. Lo específico de una tarea va en sus skills. Los cambios
-        se aplican al empezar una conversación nueva.
-      </p>
+      <p className="muted">{t('memory.intro')}</p>
       {SECTIONS.map(({ target, title, help }) => (
-        <Section key={target} store={store} target={target} title={title} help={help} onChange={load} />
+        <Section key={target} store={store} target={target} title={t(title)} help={t(help)} onChange={load} />
       ))}
     </div>
   )
@@ -36,6 +35,7 @@ export function MemoryView({ api }: { api: Api }) {
 
 function Section(props: { store: MemoryStore; target: Target; title: string; help: string; onChange: () => void }) {
   const { store, target } = props
+  const t = useT()
   const entries = store.getEntries(target)
   const used = entries.join(ENTRY_DELIMITER).length
   const limit = store.limits[target]
@@ -57,10 +57,8 @@ function Section(props: { store: MemoryStore; target: Target; title: string; hel
       <div className="meter">
         <div style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} />
       </div>
-      <small className="muted">
-        {used}/{limit} caracteres
-      </small>
-      {entries.length === 0 && <p className="muted">Vacío.</p>}
+      <small className="muted">{t('memory.chars', { used, limit })}</small>
+      {entries.length === 0 && <p className="muted">{t('memory.empty')}</p>}
       {entries.map((e, i) =>
         editing === i ? (
           <div key={i} className="entry editing">
@@ -75,10 +73,10 @@ function Section(props: { store: MemoryStore; target: Target; title: string; hel
                   await saveAll(next)
                 }}
               >
-                Guardar
+                {t('skill.save')}
               </button>
               <button className="chip" onClick={() => setEditing(null)}>
-                Cancelar
+                {t('skill.cancel')}
               </button>
             </div>
           </div>
@@ -88,7 +86,7 @@ function Section(props: { store: MemoryStore; target: Target; title: string; hel
             <span className="entry-actions">
               <button
                 className="ghost small"
-                aria-label="Editar"
+                aria-label={t('aria.edit')}
                 onClick={() => {
                   setEditing(i)
                   setEditText(e)
@@ -96,7 +94,7 @@ function Section(props: { store: MemoryStore; target: Target; title: string; hel
               >
                 ✎
               </button>
-              <button className="ghost small" aria-label="Borrar" onClick={() => saveAll(entries.filter((_, j) => j !== i))}>
+              <button className="ghost small" aria-label={t('aria.delete')} onClick={() => saveAll(entries.filter((_, j) => j !== i))}>
                 🗑
               </button>
             </span>
@@ -104,7 +102,7 @@ function Section(props: { store: MemoryStore; target: Target; title: string; hel
         ),
       )}
       <div className="row">
-        <input value={adding} placeholder="Añadir un dato…" onChange={(e) => setAdding(e.target.value)} />
+        <input value={adding} placeholder={t('memory.addPlaceholder')} onChange={(e) => setAdding(e.target.value)} />
         <button
           className="chip"
           disabled={!adding.trim()}
@@ -115,7 +113,7 @@ function Section(props: { store: MemoryStore; target: Target; title: string; hel
             props.onChange()
           }}
         >
-          Añadir
+          {t('memory.add')}
         </button>
       </div>
     </section>

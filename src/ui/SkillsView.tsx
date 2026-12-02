@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { exec, listFiles, readFile, sql, type Api } from '../hermes/db.ts'
 import { listSkills, restoreVersion, skillManage, type SkillInfo } from '../hermes/skills.ts'
 import { getSource, inspectGithub, installFound, type FoundSkill, type SkillSource } from '../hermes/hub.ts'
+import { useT, type Key } from '../i18n.ts'
 
 interface HistoryRow {
   id: number
@@ -12,15 +13,11 @@ interface HistoryRow {
   content: string | null
 }
 
-const STATE_LABEL: Record<string, string> = { active: 'activa', stale: 'sin uso', archived: 'archivada' }
-const SOURCE_LABEL: Record<string, string> = {
-  foreground: 'en el chat',
-  background_review: 'aprendió solo',
-  curator: 'curator',
-  user: 'tú',
-}
+const SOURCES = ['foreground', 'background_review', 'curator', 'user', 'agent', 'auto_update']
+const sourceKey = (source: string) => (SOURCES.includes(source) ? (`source.${source}` as Key) : null)
 
 export function SkillsView({ api }: { api: Api }) {
+  const t = useT()
   const [skills, setSkills] = useState<SkillInfo[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [showArchived, setShowArchived] = useState(false)
@@ -36,28 +33,25 @@ export function SkillsView({ api }: { api: Api }) {
   const archivedCount = skills.filter((s) => s.state === 'archived').length
   return (
     <div className="panel">
-      <p className="muted">
-        Las skills son los procedimientos que Hermes escribe y mejora solo. Las que no usa en 14 días quedan “sin uso” y a
-        los 30 se archivan (se pueden restaurar).
-      </p>
+      <p className="muted">{t('skills.intro')}</p>
       <GithubInstall api={api} onInstalled={load} />
-      {visible.length === 0 && <div className="empty small">Aún no hay skills. Aparecerán a medida que uses a Hermes.</div>}
+      {visible.length === 0 && <div className="empty small">{t('skills.empty')}</div>}
       {visible.map((s) => (
         <button key={s.name} className="card skill-card" onClick={() => setSelected(s.name)}>
           <div className="row">
             <b>{s.name}</b>
-            <span className={`badge ${s.state}`}>{STATE_LABEL[s.state]}</span>
+            <span className={`badge ${s.state}`}>{t(`state.${s.state}` as Key)}</span>
             {s.pinned ? <span className="badge">📌</span> : null}
           </div>
           <div className="muted">{s.description}</div>
           <small className="muted">
-            usada {s.use_count}× · mejorada {s.patch_count}× · {s.created_by === 'agent' ? 'creada por Hermes' : 'creada en el chat'}
+            {t('skills.usage', { uses: s.use_count, patches: s.patch_count, by: t(s.created_by === 'agent' ? 'skills.byAgent' : 'skills.byUser') })}
           </small>
         </button>
       ))}
       {archivedCount > 0 && (
         <button className="link" onClick={() => setShowArchived(!showArchived)}>
-          {showArchived ? 'Ocultar archivadas' : `Ver ${archivedCount} archivada(s)`}
+          {showArchived ? t('skills.hideArchived') : t('skills.showArchived', { n: archivedCount })}
         </button>
       )}
     </div>
@@ -65,6 +59,7 @@ export function SkillsView({ api }: { api: Api }) {
 }
 
 function SkillDetail({ api, name, onBack }: { api: Api; name: string; onBack: () => void }) {
+  const t = useT()
   const [content, setContent] = useState('')
   const [files, setFiles] = useState<string[]>([])
   const [history, setHistory] = useState<HistoryRow[]>([])
@@ -98,7 +93,7 @@ function SkillDetail({ api, name, onBack }: { api: Api; name: string; onBack: ()
   return (
     <div className="panel">
       <button className="link" onClick={onBack}>
-        ← Skills
+        {t('skills.back')}
       </button>
       <h2>{name}</h2>
       {skill && (
@@ -110,7 +105,7 @@ function SkillDetail({ api, name, onBack }: { api: Api; name: string; onBack: ()
               void load()
             }}
           >
-            {skill.pinned ? '📌 Fijada' : 'Fijar'}
+            {skill.pinned ? t('skill.pinned') : t('skill.pin')}
           </button>
           {skill.state === 'archived' ? (
             <button
@@ -120,30 +115,30 @@ function SkillDetail({ api, name, onBack }: { api: Api; name: string; onBack: ()
                 void load()
               }}
             >
-              Restaurar
+              {t('skill.restore')}
             </button>
           ) : (
             <button className="chip" onClick={() => setEditing(!editing)}>
-              {editing ? 'Cancelar' : 'Editar'}
+              {editing ? t('skill.cancel') : t('skill.edit')}
             </button>
           )}
           <button
             className="chip danger"
             onClick={async () => {
-              if (!confirm(`¿Borrar la skill ${name}?`)) return
+              if (!confirm(t('skill.confirmDelete', { name }))) return
               await exec(api, "UPDATE skill_meta SET state = 'active' WHERE name = ?", [name])
               await skillManage(api, { operations: [{ action: 'delete', name }] }, { origin: 'user' })
               onBack()
             }}
           >
-            Borrar
+            {t('skill.delete')}
           </button>
         </div>
       )}
       {source && (
         <div className="card">
           <small className="muted">
-            Instalada desde <code>github.com/{source.repo}{source.dir ? `/${source.dir}` : ''}</code>
+            {t('skill.installedFrom')} <code>github.com/{source.repo}{source.dir ? `/${source.dir}` : ''}</code>
           </small>
           <button
             className="chip"
@@ -153,9 +148,9 @@ function SkillDetail({ api, name, onBack }: { api: Api; name: string; onBack: ()
               setError(null)
               try {
                 const local = await readFile(api, `skills/${name}/SKILL.md`)
-                if (local !== source.installed_content && !confirm('Hermes modificó esta skill. ¿Reemplazarla por la versión de GitHub?')) return
+                if (local !== source.installed_content && !confirm(t('skill.confirmReplaceLocal'))) return
                 const found = (await inspectGithub(`https://github.com/${source.repo}/tree/${source.ref}/${source.dir}`)).find((f) => f.name === name)
-                if (!found) throw new Error('La skill ya no está en ese enlace.')
+                if (!found) throw new Error(t('skill.gone'))
                 await installFound(api, found)
                 void load()
               } catch (e) {
@@ -165,7 +160,7 @@ function SkillDetail({ api, name, onBack }: { api: Api; name: string; onBack: ()
               }
             }}
           >
-            {updating ? 'Actualizando…' : 'Actualizar desde GitHub'}
+            {updating ? t('skill.updating') : t('skill.updateFromGithub')}
           </button>
         </div>
       )}
@@ -174,7 +169,7 @@ function SkillDetail({ api, name, onBack }: { api: Api; name: string; onBack: ()
         <>
           <textarea className="editor" value={content} onChange={(e) => setContent(e.target.value)} />
           <button className="primary" onClick={save}>
-            Guardar
+            {t('skill.save')}
           </button>
         </>
       ) : (
@@ -182,17 +177,17 @@ function SkillDetail({ api, name, onBack }: { api: Api; name: string; onBack: ()
       )}
       {files.length > 0 && (
         <>
-          <h3>Archivos de apoyo</h3>
+          <h3>{t('skill.supportFiles')}</h3>
           {files.map((f) => (
             <FilePreview key={f} api={api} path={`skills/${name}/${f}`} label={f} />
           ))}
         </>
       )}
-      <h3>Historial</h3>
+      <h3>{t('skill.history')}</h3>
       {history.map((h) => (
         <div key={h.id} className="history-row">
           <div>
-            <b>{h.action}</b> {h.path !== 'SKILL.md' && <code>{h.path}</code>} · {SOURCE_LABEL[h.source] ?? h.source}
+            <b>{h.action}</b> {h.path !== 'SKILL.md' && <code>{h.path}</code>} · {sourceKey(h.source) ? t(sourceKey(h.source)!) : h.source}
             <br />
             <small className="muted">{new Date(h.created_at).toLocaleString()}</small>
           </div>
@@ -200,12 +195,12 @@ function SkillDetail({ api, name, onBack }: { api: Api; name: string; onBack: ()
             <button
               className="chip"
               onClick={async () => {
-                if (!confirm('¿Volver a esta versión?')) return
+                if (!confirm(t('skill.confirmRestore'))) return
                 await restoreVersion(api, h.id)
                 void load()
               }}
             >
-              Restaurar
+              {t('skill.restore')}
             </button>
           )}
         </div>
@@ -227,6 +222,7 @@ function FilePreview({ api, path, label }: { api: Api; path: string; label: stri
 }
 
 function GithubInstall({ api, onInstalled }: { api: Api; onInstalled: () => void }) {
+  const t = useT()
   const [url, setUrl] = useState('')
   const [found, setFound] = useState<FoundSkill[] | null>(null)
   const [chosen, setChosen] = useState<Set<string>>(new Set())
@@ -234,14 +230,14 @@ function GithubInstall({ api, onInstalled }: { api: Api; onInstalled: () => void
   const [message, setMessage] = useState<string | null>(null)
 
   const search = async () => {
-    setBusy('Buscando skills…')
+    setBusy(t('github.searching'))
     setMessage(null)
     setFound(null)
     try {
       const skills = await inspectGithub(url)
       setFound(skills)
       setChosen(new Set(skills.map((s) => s.name)))
-      if (!skills.length) setMessage('No hay skills válidas en ese enlace.')
+      if (!skills.length) setMessage(t('github.none'))
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e))
     } finally {
@@ -254,16 +250,16 @@ function GithubInstall({ api, onInstalled }: { api: Api; onInstalled: () => void
     const done: string[] = []
     try {
       for (const [i, skill] of list.entries()) {
-        setBusy(`Instalando ${i + 1}/${list.length}: ${skill.name}`)
+        setBusy(t('github.installing', { i: i + 1, n: list.length, name: skill.name }))
         await installFound(api, skill)
         done.push(skill.name)
       }
-      setMessage(`Instaladas: ${done.join(', ')}`)
+      setMessage(t('github.installed', { names: done.join(', ') }))
       setFound(null)
       setUrl('')
       onInstalled()
     } catch (e) {
-      setMessage(`${done.length ? `Instaladas: ${done.join(', ')}. ` : ''}Error: ${e instanceof Error ? e.message : String(e)}`)
+      setMessage(`${done.length ? t('github.installed', { names: done.join(', ') }) + '. ' : ''}${t('github.error', { message: e instanceof Error ? e.message : String(e) })}`)
     } finally {
       setBusy(null)
     }
@@ -271,12 +267,12 @@ function GithubInstall({ api, onInstalled }: { api: Api; onInstalled: () => void
 
   return (
     <section className="card">
-      <b>Añadir skills desde GitHub</b>
-      <small className="muted">Pega un enlace a un repositorio, una carpeta o un SKILL.md. También puedes pedírselo a Hermes en el chat.</small>
+      <b>{t('github.title')}</b>
+      <small className="muted">{t('github.help')}</small>
       <div className="row">
         <input value={url} placeholder="https://github.com/usuario/repo/tree/main/skills" onChange={(e) => setUrl(e.target.value)} />
         <button className="chip" disabled={!url.trim() || !!busy} onClick={search}>
-          Buscar
+          {t('github.search')}
         </button>
       </div>
       {busy && <small className="muted">{busy}</small>}
@@ -302,11 +298,9 @@ function GithubInstall({ api, onInstalled }: { api: Api; onInstalled: () => void
               </span>
             </label>
           ))}
-          <small className="muted">
-            Las skills se vuelven instrucciones para Hermes: instala solo las de fuentes en las que confíes.
-          </small>
+          <small className="muted">{t('github.trust')}</small>
           <button className="primary" disabled={!chosen.size || !!busy} onClick={install}>
-            Instalar {chosen.size}
+            {t('github.install', { n: chosen.size })}
           </button>
         </>
       )}

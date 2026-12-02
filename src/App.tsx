@@ -6,18 +6,20 @@ import { SkillsView } from './ui/SkillsView.tsx'
 import { MemoryView } from './ui/MemoryView.tsx'
 import { StatusView } from './ui/StatusView.tsx'
 import { HistoryDrawer } from './ui/HistoryDrawer.tsx'
+import { useT, type Key } from './i18n.ts'
 
 type Tab = 'chat' | 'skills' | 'memory' | 'status'
 
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'chat', label: 'Chat', icon: '💬' },
-  { id: 'skills', label: 'Skills', icon: '📚' },
-  { id: 'memory', label: 'Memoria', icon: '🧠' },
-  { id: 'status', label: 'Estado', icon: '⚙️' },
+const TABS: { id: Tab; label: Key; icon: string }[] = [
+  { id: 'chat', label: 'tab.chat', icon: '💬' },
+  { id: 'skills', label: 'tab.skills', icon: '📚' },
+  { id: 'memory', label: 'tab.memory', icon: '🧠' },
+  { id: 'status', label: 'tab.status', icon: '⚙️' },
 ]
 
 export default function App() {
   const hermes = useHermes()
+  const t = useT()
   const [tab, setTab] = useState<Tab>('chat')
   const [showHistory, setShowHistory] = useState(false)
 
@@ -30,19 +32,19 @@ export default function App() {
             <div className="title">Hermes</div>
             <div className="subtitle">
               {hermes.status.kind === 'thinking'
-                ? 'pensando…'
+                ? t('status.thinking')
                 : hermes.status.kind === 'reviewing'
-                  ? `aprendiendo (${hermes.status.label})…`
-                  : 'agente que aprende solo'}
+                  ? t('status.reviewing', { what: t(hermes.status.label) })
+                  : t('status.idle')}
             </div>
           </div>
         </div>
         {tab === 'chat' && (
           <div className="top-actions">
-            <button className="ghost" onClick={() => setShowHistory(true)} aria-label="Conversaciones">
+            <button className="ghost" onClick={() => setShowHistory(true)} aria-label={t('aria.history')}>
               🕘
             </button>
-            <button className="ghost" onClick={hermes.newChat} aria-label="Nueva conversación">
+            <button className="ghost" onClick={hermes.newChat} aria-label={t('aria.newChat')}>
               ＋
             </button>
           </div>
@@ -50,7 +52,7 @@ export default function App() {
       </header>
 
       <main className="content">
-        {hermes.status.kind === 'loading' && <div className="empty">Cargando…</div>}
+        {hermes.status.kind === 'loading' && <div className="empty">{t('loading')}</div>}
         {hermes.status.kind !== 'loading' && tab === 'chat' && <ChatView hermes={hermes} />}
         {hermes.status.kind !== 'loading' && tab === 'skills' && <SkillsView api={layla} />}
         {hermes.status.kind !== 'loading' && tab === 'memory' && <MemoryView api={layla} />}
@@ -58,10 +60,10 @@ export default function App() {
       </main>
 
       <nav className="tabs">
-        {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? 'tab active' : 'tab'} onClick={() => setTab(t.id)}>
-            <span>{t.icon}</span>
-            <small>{t.label}</small>
+        {TABS.map((item) => (
+          <button key={item.id} className={tab === item.id ? 'tab active' : 'tab'} onClick={() => setTab(item.id)}>
+            <span>{item.icon}</span>
+            <small>{t(item.label)}</small>
           </button>
         ))}
       </nav>
@@ -82,6 +84,7 @@ export default function App() {
 }
 
 function ChatView({ hermes }: { hermes: ReturnType<typeof useHermes> }) {
+  const t = useT()
   const [text, setText] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const messages = [...(hermes.session?.messages ?? []), ...hermes.draft]
@@ -100,20 +103,14 @@ function ChatView({ hermes }: { hermes: ReturnType<typeof useHermes> }) {
   return (
     <div className="chat">
       {!hermes.toolsOk && hermes.appVersion && (
-        <div className="banner warn">
-          Tu Layla ({hermes.appVersion}) no soporta herramientas: Hermes no podrá guardar memoria ni skills.
-          Actualiza Layla a la versión 7.5 o superior.
-        </div>
+        <div className="banner warn">{t('chat.oldLayla', { version: hermes.appVersion })}</div>
       )}
       <div className="messages" ref={listRef}>
         {messages.length === 0 && (
           <div className="empty">
             <div className="logo big">☤</div>
-            <p>
-              Soy Hermes Agent, portado a Layla. Recuerdo lo importante de ti entre conversaciones y escribo
-              <b> skills</b> para hacer mejor las tareas que repites.
-            </p>
-            <p className="hint">Escribe <code>/nombre-de-skill</code> para cargar una skill.</p>
+            <p>{t('chat.intro')}</p>
+            <p className="hint">{t('chat.slashHint')}</p>
           </div>
         )}
         {messages.map((m, i) => (
@@ -124,7 +121,7 @@ function ChatView({ hermes }: { hermes: ReturnType<typeof useHermes> }) {
       <div className="composer">
         <textarea
           value={text}
-          placeholder="Escribe a Hermes…"
+          placeholder={t('chat.placeholder')}
           rows={1}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -135,11 +132,11 @@ function ChatView({ hermes }: { hermes: ReturnType<typeof useHermes> }) {
           }}
         />
         {busy || hermes.status.kind === 'reviewing' ? (
-          <button className="send stop" onClick={hermes.stop} aria-label="Detener">
+          <button className="send stop" onClick={hermes.stop} aria-label={t('aria.stop')}>
             ■
           </button>
         ) : (
-          <button className="send" onClick={submit} disabled={!text.trim()} aria-label="Enviar">
+          <button className="send" onClick={submit} disabled={!text.trim()} aria-label={t('aria.send')}>
             ➤
           </button>
         )}
@@ -149,6 +146,7 @@ function ChatView({ hermes }: { hermes: ReturnType<typeof useHermes> }) {
 }
 
 function Message({ m }: { m: ChatMsg }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   if (m.role === 'tool') return <div className="tool-chip">{m.summary ?? m.toolName}</div>
   if (m.hidden) return <div className="notice">{m.content}</div>
@@ -158,7 +156,7 @@ function Message({ m }: { m: ChatMsg }) {
     <div className="bubble bot">
       {m.reasoning && (
         <button className="reasoning-toggle" onClick={() => setOpen(!open)}>
-          {open ? '▾' : '▸'} razonamiento
+          {open ? '▾' : '▸'} {t('chat.reasoning')}
         </button>
       )}
       {open && m.reasoning && <div className="reasoning">{m.reasoning}</div>}
