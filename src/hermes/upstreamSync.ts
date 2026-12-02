@@ -7,6 +7,7 @@
 // and from the Status tab on demand.
 import { getSetting, logActivity, setSetting, type Api } from './db.ts'
 import { moduleConstants } from './pyconst.ts'
+import { completePendingJobs } from './net.ts'
 import { prompt, setUpstreamOverride, UPSTREAM_COMMIT, type UpstreamKey } from './prompts.ts'
 import { fetchRetry, timeoutSignal } from './timeout.ts'
 
@@ -100,6 +101,11 @@ export async function syncUpstream(api: Api, { force = false } = {}): Promise<Sy
   const current = (await getSetting(api, 'upstream.commit')) ?? UPSTREAM_COMMIT
   if (!force && Date.now() - checkedAt < DAY) return { status: 'skipped', commit: current, changed: [], missing: [] }
   await setSetting(api, 'upstream.checked_at', String(Date.now()))
+  const done = async (r: SyncResult) => {
+    // Whoever succeeds (screen or background task) closes any queued sync.
+    await completePendingJobs(api, 'upstream_sync', `${r.status} ${r.commit ?? ''}`)
+    return r
+  }
 
   // The commit id comes from the GitHub API when it is reachable. Some phones cannot reach
   // api.github.com from Layla's WebView while raw.githubusercontent.com works, so without it
@@ -109,7 +115,7 @@ export async function syncUpstream(api: Api, { force = false } = {}): Promise<Sy
   try {
     const sha = String((await getJson(`https://api.github.com/repos/${REPO}/commits/main`)).sha ?? '')
     if (/^[0-9a-f]{40}$/.test(sha)) {
-      if (sha === current) return { status: 'up_to_date', commit: sha, changed: [], missing: [] }
+      if (sha === current) return done({ status: 'up_to_date', commit: sha, changed: [], missing: [] })
       ref = sha
       latest = sha
     }
@@ -127,7 +133,7 @@ export async function syncUpstream(api: Api, { force = false } = {}): Promise<Sy
   }
   if (!latest) {
     latest = `main@${contentHash(sources.join('\u0000'))}`
-    if (latest === current) return { status: 'up_to_date', commit: latest, changed: [], missing: [] }
+    if (latest === current) return done({ status: 'up_to_date', commit: latest, changed: [], missing: [] })
   }
   const prompts: Record<string, string> = {}
   const missing: string[] = []
@@ -151,5 +157,5 @@ export async function syncUpstream(api: Api, { force = false } = {}): Promise<Sy
     'upstream',
     `Hermes Agent ${shortCommit(latest)}: ${changed.length ? `${changed.length} prompt(s) updated` : 'no prompt changes'}${missing.length ? `; kept built-in: ${missing.join(', ')}` : ''}`,
   )
-  return { status: 'updated', commit: latest, changed, missing }
+  return done({ status: 'updated', commit: latest, changed, missing })
 }

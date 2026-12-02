@@ -9,7 +9,7 @@ import { chooseEngine, listEngines, recommendedModel, testModel } from '../herme
 import { shortCommit, syncUpstream, upstreamState, type UpstreamState } from '../hermes/upstreamSync.ts'
 import { openExternal } from './openExternal.ts'
 import { diagnoseNetwork, isFetchBlocked, noteFetchBlocked, pageOrigin, queueNetJob, type NetCheck } from '../hermes/net.ts'
-import { APP_VERSION, SITE_URL, checkModelReleases } from '../hermes/updates.ts'
+import { APP_VERSION, SITE_URL, checkModelReleases, compareVersions } from '../hermes/updates.ts'
 import { applyBuild, findNewerBuild } from '../selfUpdate.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
 import { LANGUAGES, resolveLang, setLang, t as translate, useT, type Lang } from '../i18n.ts'
@@ -160,7 +160,7 @@ export function StatusView(props: {
           <span>{t('status.thisPort')}</span>
           <span>
             {APP_VERSION}
-            {latest && latest !== APP_VERSION ? ` → ${t('status.available', { version: latest })}` : ''}
+            {latest && compareVersions(latest, APP_VERSION) > 0 ? ` → ${t('status.available', { version: latest })}` : ''}
           </span>
           <span>Layla</span>
           <span>
@@ -414,7 +414,7 @@ export function StatusView(props: {
         <textarea
           className="editor short"
           value={soul}
-          placeholder={prompt('DEFAULT_AGENT_IDENTITY')}
+          placeholder={`${prompt('DEFAULT_AGENT_IDENTITY').split('. ')[0]}.…`}
           onChange={(e) => setSoul(e.target.value)}
         />
         <div className="kv">

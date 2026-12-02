@@ -60,6 +60,12 @@ export async function pendingNetJobs(api: Api): Promise<NetJob[]> {
   return (await sql(api, 'SELECT * FROM net_jobs WHERE done_at IS NULL ORDER BY id')) as unknown as NetJob[]
 }
 
+/** The screen did it itself after all: close the queued jobs of that kind. */
+export async function completePendingJobs(api: Api, kind: NetJobKind, result: string) {
+  await ensureTable(api)
+  await exec(api, 'UPDATE net_jobs SET done_at = ?, result = ? WHERE kind = ? AND done_at IS NULL', [Date.now(), result, kind])
+}
+
 export async function finishNetJob(api: Api, id: number, result: string) {
   await exec(api, 'UPDATE net_jobs SET done_at = ?, result = ? WHERE id = ?', [Date.now(), result.slice(0, 2000), id])
 }

@@ -5,7 +5,7 @@ import { migrate, readFile } from '../src/hermes/db.ts'
 import { syncUpstream, shortCommit } from '../src/hermes/upstreamSync.ts'
 import { prompt, setUpstreamOverride } from '../src/hermes/prompts.ts'
 import { inspectGithub, installFound, updateInstalledSkills, skillsInstallTool } from '../src/hermes/hub.ts'
-import { pendingNetJobs } from '../src/hermes/net.ts'
+import { pendingNetJobs, queueNetJob } from '../src/hermes/net.ts'
 import { runTool } from '../src/hermes/tools.ts'
 import { MemoryStore } from '../src/hermes/memory.ts'
 import { makeFakeApi } from './fakeApi.ts'
@@ -50,6 +50,10 @@ describe('Hermes Agent update without api.github.com', () => {
     expect(shortCommit(first.commit)).toMatch(/^main · [0-9a-f]{7}$/)
     expect(prompt('DEFAULT_AGENT_IDENTITY')).toBe('You are Hermes Agent, from raw.')
     expect((await syncUpstream(api, { force: true })).status).toBe('up_to_date')
+    // a sync queued earlier (when it failed) is closed once the screen succeeds
+    await queueNetJob(api, 'upstream_sync')
+    await syncUpstream(api, { force: true })
+    expect(await pendingNetJobs(api)).toHaveLength(0)
     rawOnly({ ...PY, 'NousResearch/hermes-agent/main/agent/prompt_builder.py': PY['NousResearch/hermes-agent/main/agent/prompt_builder.py'].replace('from raw', 'v2') })
     const second = await syncUpstream(api, { force: true })
     expect([second.status, second.changed]).toEqual(['updated', ['DEFAULT_AGENT_IDENTITY']])
