@@ -48,7 +48,35 @@ export async function installDevHost() {
       const tools = request?.tools.map((t) => t.name) ?? []
       const last = messages.at(-1)
       const text = String(last?.content ?? '')
+      if (last?.role === 'tool' && String(last.content).includes('This is Python')) {
+        return [
+          'Aquí tienes el juego. Guárdalo como `snake.py`, instala pygame (`pip install pygame`) y ejecútalo con `python snake.py`.',
+          '',
+          '```python',
+          '# snake.py',
+          'import random',
+          'import pygame',
+          '',
+          'def main():',
+          '    pygame.init()',
+          '    screen = pygame.display.set_mode((400, 400))',
+          '    snake = [(200, 200)]',
+          '    clock = pygame.time.Clock()',
+          '    while True:',
+          '        for event in pygame.event.get():',
+          '            if event.type == pygame.QUIT:',
+          '                return',
+          '        clock.tick(10)',
+          '',
+          'if __name__ == "__main__":',
+          '    main()',
+          '```',
+        ].join('\n')
+      }
       if (last?.role === 'tool') return 'Hecho. ¿Algo más?'
+      if (/snake/i.test(text) && tools.includes('execute_code')) {
+        return mockToolCall('execute_code', { code: 'import pygame\n\ndef main():\n    pygame.init()\n\nmain()' })
+      }
       if (text.startsWith('[Scheduled job')) return '¡Hora de beber agua! 💧'
       if (/recu[eé]rdame|remind me/i.test(text) && tools.includes('cronjob_manage')) {
         return mockToolCall('cronjob_manage', { action: 'create', name: 'Agua', prompt: 'Recuérdale al usuario beber agua', schedule: 'cada 2 horas' })

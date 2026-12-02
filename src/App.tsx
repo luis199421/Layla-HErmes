@@ -9,6 +9,7 @@ import { HistoryDrawer } from './ui/HistoryDrawer.tsx'
 import { useT, type Key } from './i18n.ts'
 import { recommendedModel } from './hermes/model.ts'
 import { openExternal } from './ui/openExternal.ts'
+import { Markdown } from './ui/Markdown.tsx'
 
 type Tab = 'chat' | 'skills' | 'memory' | 'status'
 
@@ -179,7 +180,7 @@ function Message({ m }: { m: ChatMsg }) {
         </button>
       )}
       {open && m.reasoning && <div className="reasoning">{m.reasoning}</div>}
-      {m.content}
+      <Markdown text={m.content} />
     </div>
   )
 }

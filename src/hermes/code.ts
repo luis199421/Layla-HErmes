@@ -63,7 +63,40 @@ function clip(result: CodeResult): CodeResult {
   return { ...result, logs, result: value, ...(result.error ? { error: result.error.slice(0, 2000) } : {}) }
 }
 
-export async function runJavaScript(code: string, input: unknown = null, timeoutMs = DEFAULT_TIMEOUT): Promise<CodeResult> {
+/** Code that is clearly not a JavaScript function body, with the reason to tell the model. */
+export function checkJavaScript(code: string): string | null {
+  const text = code.trim()
+  const lines = text.split('\n').map((l) => l.trim())
+  const python =
+    /^```\s*(python|py)\b/i.test(text) ||
+    lines.some((l) => /^(def |class \w+(\(.*\))?:|elif |except\b|from \w[\w.]* import |import \w[\w.]*(\s+as \w+)?$|if __name__ == )/.test(l)) ||
+    lines.some((l) => /^print\s+["'\w]/.test(l)) ||
+    /:\s*\n\s{4}\S/.test(text) && !/[{};]/.test(text)
+  if (python) {
+    return (
+      'This is Python. execute_code only runs JavaScript, and nothing on this phone can run Python. ' +
+      'If the user asked for a program, write the full code in your reply in a ```python code block instead of running it.'
+    )
+  }
+  if (lines.some((l) => /^import\s.+\sfrom\s|^import\s*['"]|^export\s/.test(l)) || /\brequire\s*\(/.test(text)) {
+    return 'import/require/export are not available here: there are no modules. Use plain JavaScript and the fetchText/fetchJson helpers.'
+  }
+  if (/\b(document|window)\.|\balert\s*\(|\bprompt\s*\(/.test(text)) {
+    return 'There is no page, DOM or user input in execute_code. To give the user an interactive program or game, write the code in your reply.'
+  }
+  return null
+}
+
+/** Models often wrap code in a markdown fence; run what is inside. */
+function unfence(code: string) {
+  const m = /^\s*```[\w-]*\s*\n([\s\S]*?)\n?```\s*$/.exec(code)
+  return m ? m[1] : code
+}
+
+export async function runJavaScript(rawCode: string, input: unknown = null, timeoutMs = DEFAULT_TIMEOUT): Promise<CodeResult> {
+  const problem = checkJavaScript(rawCode)
+  if (problem) return { success: false, error: problem, logs: [] }
+  const code = unfence(rawCode)
   if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
     const url = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' }))
     try {
@@ -136,7 +169,9 @@ async function runInProcess(code: string, input: unknown, timeoutMs: number): Pr
 export const EXECUTE_CODE_SCHEMA = {
   name: 'execute_code',
   description:
-    'Run JavaScript (NOT Python) to compute, transform data, or call web APIs. The code is the body of an async ' +
+    'Run a JavaScript (NOT Python) snippet for YOUR OWN work: calculations, transforming data, calling web APIs. ' +
+    'Never use it to "run" a program the user asked you to write: write that code in your reply instead. ' +
+    'The code is the body of an async ' +
     'function: use `return` for the result and console.log for notes. Available: `input` (the input argument), ' +
     '`await fetchText(url)`, `await fetchJson(url)`, `await sleep(ms)`, standard JS (Math, Date, JSON, RegExp, fetch). ' +
     'No DOM, no files, no Layla access; 20 s time limit. Many websites block apps from fetching them (CORS); ' +

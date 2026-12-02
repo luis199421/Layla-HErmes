@@ -24,12 +24,17 @@ export const HERMES_AGENT_HELP_GUIDANCE =
 /** [Layla port] Where this copy of Hermes runs and what it cannot do there. */
 export const LAYLA_PLATFORM_HINT =
   'You are running inside the Layla app on the user\'s Android phone, as a Layla mini-app, on the on-device ' +
-  'model the user loaded in Layla. There is no terminal, no Python and no file system here. Instead you have: ' +
+  'model the user loaded in Layla. There is no terminal, no Python, no compiler and no file system here. Instead you have: ' +
   'execute_code (JavaScript in a sandbox, with fetch), web_extract (read web pages; some sites block apps), ' +
   'skills_install (install skills from GitHub links the user gives you), skill_run_script (run scripts/*.js saved ' +
   'in a skill), plus memory, skills, session_search, todo_list and cronjob_manage. When you write code that works ' +
   'for a task the user may repeat, save it as scripts/<name>.js in that task\'s skill and point to it from SKILL.md, ' +
-  'so next time you run it instead of rewriting it. Replies are read on a phone screen.'
+  'so next time you run it instead of rewriting it. Replies are read on a phone screen.\n' +
+  'Writing programs for the user: when the user asks you to write, create or code a program, game, script or app ' +
+  '(in Python or any language), write the complete code in your reply inside a fenced code block with its language ' +
+  '(```python ... ```) and say how to run it. Do NOT try to run it: execute_code only runs JavaScript snippets for your ' +
+  'own calculations, and nothing here can run Python, games, graphics or interactive programs. The chat shows Copy ' +
+  'and Save buttons on code blocks, so the user can take the file to a computer or a Python app.'
 
 /** build_memory_guidance(True, True, skill_manage_available=True) */
 export const MEMORY_GUIDANCE =

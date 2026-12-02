@@ -146,6 +146,88 @@
   overflow-wrap: anywhere;
 }
 
+.bubble.bot {
+  white-space: normal;
+  max-width: 94%;
+  min-width: 0;
+}
+
+.bubble.bot p {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+}
+
+.bubble.bot p:last-child {
+  margin-bottom: 0;
+}
+
+.bubble.bot ul,
+.bubble.bot ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.md-heading {
+  font-weight: 700;
+}
+
+.code-block {
+  margin: 6px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0a0e14;
+}
+
+.code-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 6px 4px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.code-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.code-actions button {
+  padding: 5px 10px;
+  border-radius: 8px;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.code-actions button:active {
+  background: var(--accent-soft);
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 10px;
+  overflow-x: auto;
+  max-height: 60vh;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre;
+}
+
+.code-block pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+.code-note {
+  display: block;
+  padding: 4px 10px 6px;
+  color: var(--muted);
+}
+
 .bubble.user {
   align-self: flex-end;
   background: var(--accent);
