@@ -12,7 +12,7 @@ import { listSessions, saveSession } from '../hermes/sessions.ts'
 import { APP_VERSION, checkAppUpdate, checkModelReleases } from '../hermes/updates.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
 import { applyEngineChoice } from '../hermes/model.ts'
-import { loadUpstreamOverride, syncUpstream } from '../hermes/upstreamSync.ts'
+import { loadUpstreamOverride, shortCommit, syncUpstream } from '../hermes/upstreamSync.ts'
 import { finishNetJob, pendingNetJobs } from '../hermes/net.ts'
 import { skillsInstallTool } from '../hermes/hub.ts'
 import { downloadLatestBuild, installKind } from '../hermes/appBuild.ts'
@@ -65,7 +65,7 @@ export async function runTask(api: Api, codeSource: string) {
       try {
         if (job.kind === 'upstream_sync') {
           const r = await syncUpstream(api, { force: true })
-          result = `${r.status} ${r.commit?.slice(0, 7) ?? ''} (${r.changed.length} changed)`
+          result = `${r.status} ${shortCommit(r.commit)} (${r.changed.length} changed)`
         } else if (job.kind === 'skills_install') {
           const r = (await skillsInstallTool(api, JSON.parse(job.payload))) as { success: boolean; installed?: string[]; error?: string }
           result = r.success ? `installed: ${(r.installed ?? []).join(', ')}` : `failed: ${r.error}`
@@ -83,7 +83,7 @@ export async function runTask(api: Api, codeSource: string) {
   })
   await step('hermes-agent', async () => {
     const result = await syncUpstream(api)
-    if (result.status === 'updated') log.push(`Hermes Agent prompts updated to ${result.commit?.slice(0, 7)}`)
+    if (result.status === 'updated') log.push(`Hermes Agent prompts updated to ${shortCommit(result.commit)}`)
   })
   await step('cron', () => runCronJobs(api, log))
   await step('reviews', () => runPendingReviews(api, log))

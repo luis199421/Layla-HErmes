@@ -6,7 +6,7 @@ import { backgroundTaskState, type TaskInstallState } from './backgroundTask.ts'
 import { MemoryStore } from '../hermes/memory.ts'
 import { prompt } from '../hermes/prompts.ts'
 import { chooseEngine, listEngines, recommendedModel, testModel } from '../hermes/model.ts'
-import { syncUpstream, upstreamState, type UpstreamState } from '../hermes/upstreamSync.ts'
+import { shortCommit, syncUpstream, upstreamState, type UpstreamState } from '../hermes/upstreamSync.ts'
 import { openExternal } from './openExternal.ts'
 import { diagnoseNetwork, isFetchBlocked, noteFetchBlocked, pageOrigin, queueNetJob, type NetCheck } from '../hermes/net.ts'
 import { APP_VERSION, SITE_URL, checkModelReleases } from '../hermes/updates.ts'
@@ -251,7 +251,7 @@ export function StatusView(props: {
         <b>{t('upstream.title')}</b>
         {upstream && (
           <small className="muted">
-            {upstream.commit ? t('upstream.commit', { commit: upstream.commit.slice(0, 7) }) : t('upstream.bundled')}
+            {upstream.commit ? t('upstream.commit', { commit: shortCommit(upstream.commit) }) : t('upstream.bundled')}
             {' · '}
             {upstream.syncedAt ? t('upstream.synced', { when: new Date(upstream.syncedAt).toLocaleString() }) : t('upstream.bundled')}
           </small>
@@ -266,8 +266,8 @@ export function StatusView(props: {
               const result = await syncUpstream(api, { force: true })
               setUpstreamMessage(
                 result.status === 'updated'
-                  ? t('upstream.updated', { commit: (result.commit ?? '').slice(0, 7), n: result.changed.length })
-                  : t('upstream.upToDate', { commit: (result.commit ?? '').slice(0, 7) }),
+                  ? t('upstream.updated', { commit: shortCommit(result.commit), n: result.changed.length })
+                  : t('upstream.upToDate', { commit: shortCommit(result.commit) }),
               )
               void load()
             } catch (error) {
@@ -320,7 +320,20 @@ export function StatusView(props: {
                     </span>
                   ))}
                 </div>
-                {netChecks.some((c) => /TypeError/.test(c.detail)) && <small className="muted">{t('net.blockedAdvice')}</small>}
+                {(() => {
+                  const failing = netChecks.filter((c) => !c.ok && c.name !== 'GitHub Pages')
+                  const pagesOff = netChecks.some((c) => !c.ok && c.name === 'GitHub Pages')
+                  return (
+                    <>
+                      {failing.length > 0 && failing.length === netChecks.length - (pagesOff ? 1 : 0) ? (
+                        <small className="muted">{t('net.blockedAdvice')}</small>
+                      ) : failing.length > 0 ? (
+                        <small className="muted">{t('net.partialAdvice', { names: failing.map((c) => c.name).join(', ') })}</small>
+                      ) : null}
+                      {pagesOff && <small className="muted">{t('net.pagesOff')}</small>}
+                    </>
+                  )
+                })()}
               </>
             )}
           </>

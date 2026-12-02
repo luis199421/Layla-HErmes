@@ -75,7 +75,7 @@ export interface NetCheck {
 
 const CHECKS = [
   { name: 'GitHub API', url: 'https://api.github.com/repos/NousResearch/hermes-agent' },
-  { name: 'GitHub raw', url: 'https://raw.githubusercontent.com/luis199421/Layla-HErmes/main/README.md' },
+  { name: 'GitHub raw', url: 'https://raw.githubusercontent.com/NousResearch/hermes-agent/main/README.md' },
   { name: 'GitHub Pages', url: 'https://luis199421.github.io/Layla-HErmes/version.json' },
   { name: 'Hugging Face', url: 'https://huggingface.co/api/models?author=NousResearch&limit=1' },
 ]

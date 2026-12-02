@@ -7,7 +7,8 @@
 // A skill Hermes has improved locally is never overwritten by an update.
 import { exec, logActivity, readFile, sql, writeFile, listFiles, deleteFile, type Api } from './db.ts'
 import { getMeta, parseFrontmatter } from './skills.ts'
-import { timeoutSignal } from './timeout.ts'
+import { isFetchBlocked } from './net.ts'
+import { fetchRetry, timeoutSignal } from './timeout.ts'
 
 export interface GithubRef {
   owner: string
@@ -51,7 +52,7 @@ async function getJson(url: string) {
 }
 
 async function getText(url: string) {
-  const response = await fetch(url, { signal: timeoutSignal(20000) })
+  const response = await fetchRetry(url, {}, 3, 20000)
   if (!response.ok) throw new Error(`Download failed (HTTP ${response.status}): ${url}`)
   return response.text()
 }
@@ -107,10 +108,52 @@ function toSkillName(raw: string, dir: string) {
 }
 
 /** Lists the skills a link points at, without installing anything. */
+/** api.github.com unreachable from this screen; a TypeError so callers treat it as a blocked fetch. */
+export class GithubApiBlockedError extends TypeError {
+  constructor(detail: string) {
+    super(`Failed to fetch from api.github.com (${detail})`)
+    this.name = 'TypeError'
+  }
+}
+
+/**
+ * Without the GitHub API (some phones cannot reach api.github.com from Layla's WebView, while
+ * raw.githubusercontent.com works): read <path>/SKILL.md directly and take the support files
+ * it mentions. Repository-wide links need the API to list skills and are left to the
+ * background task.
+ */
+async function inspectViaRaw(ref: GithubRef): Promise<FoundSkill[]> {
+  const base = ref.path ? `${ref.path}/` : ''
+  const refs = ref.ref ? [ref.ref] : ['main', 'master']
+  for (const branch of refs) {
+    let raw: string
+    try {
+      raw = await getText(`https://raw.githubusercontent.com/${ref.owner}/${ref.repo}/${branch}/${base}SKILL.md`)
+    } catch {
+      continue
+    }
+    const fm = parseFrontmatter(raw)
+    const name = toSkillName(fm?.data.name ?? '', ref.path || ref.repo)
+    if (!fm || !name || !fm.data.description || !fm.body.trim()) throw new Error('The SKILL.md at that link is not a valid skill.')
+    const mentioned = [...new Set(raw.match(/\b(?:references|templates|scripts|assets)\/[\w./-]+[\w]/g) ?? [])]
+      .filter((p) => TEXT_EXT.test(p) && !p.includes('..'))
+      .slice(0, MAX_FILES_PER_SKILL)
+    return [{ name, description: fm.data.description, dir: ref.path, sha: 'raw', files: mentioned, repo: `${ref.owner}/${ref.repo}`, ref: branch }]
+  }
+  throw new GithubApiBlockedError('no SKILL.md at that exact link; listing a whole repository needs the API')
+}
+
 export async function inspectGithub(url: string): Promise<FoundSkill[]> {
   const ref = parseGithubUrl(url)
   if (!ref) throw new Error('That does not look like a GitHub link (github.com/owner/repo/...).')
-  const { ref: branch, path, entries } = await repoTree(ref)
+  let tree: Awaited<ReturnType<typeof repoTree>>
+  try {
+    tree = await repoTree(ref)
+  } catch (error) {
+    if (!isFetchBlocked(error)) throw error
+    return inspectViaRaw(ref)
+  }
+  const { ref: branch, path, entries } = tree
   const prefix = path ? `${path}/` : ''
   const skillFiles = entries.filter(
     (e) => e.type === 'blob' && /(^|\/)SKILL\.md$/.test(e.path) && (e.path === `${prefix}SKILL.md` || e.path.startsWith(prefix)),
@@ -217,10 +260,21 @@ export async function updateInstalledSkills(api: Api) {
     try {
       const [repo, ref] = key.split('@')
       const [owner, name] = repo.split('/')
-      const { entries } = await repoTree({ owner, repo: name, ref, path: '' })
+      let entries: TreeEntry[] | null = null
+      try {
+        entries = (await repoTree({ owner, repo: name, ref, path: '' })).entries
+      } catch (error) {
+        if (!isFetchBlocked(error)) throw error // without the API, compare the SKILL.md text instead
+      }
       for (const source of group) {
-        const entry = entries.find((e) => e.path === (source.dir ? `${source.dir}/SKILL.md` : 'SKILL.md'))
-        if (!entry || entry.sha === source.sha) continue
+        const skillPath = source.dir ? `${source.dir}/SKILL.md` : 'SKILL.md'
+        if (entries) {
+          const entry = entries.find((e) => e.path === skillPath)
+          if (!entry || entry.sha === source.sha) continue
+        } else {
+          const published = await getText(`https://raw.githubusercontent.com/${repo}/${ref}/${skillPath}`).catch(() => null)
+          if (published === null || published === source.installed_content) continue
+        }
         const local = await readFile(api, `skills/${source.name}/SKILL.md`)
         if (local !== null && local !== source.installed_content) {
           result.keptLocal.push(source.name)

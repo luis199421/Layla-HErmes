@@ -8,7 +8,7 @@
 import { getSetting, logActivity, setSetting, type Api } from './db.ts'
 import { moduleConstants } from './pyconst.ts'
 import { prompt, setUpstreamOverride, UPSTREAM_COMMIT, type UpstreamKey } from './prompts.ts'
-import { timeoutSignal } from './timeout.ts'
+import { fetchRetry, timeoutSignal } from './timeout.ts'
 
 const REPO = 'NousResearch/hermes-agent'
 const WANTED: [file: string, constant: string, key: UpstreamKey, field?: string][] = [
@@ -30,6 +30,24 @@ const MUST_CONTAIN: Partial<Record<UpstreamKey, string>> = {
   MEMORY_TOOL_DESCRIPTION: 'memory',
 }
 const DAY = 86_400_000
+
+/** "2a99d9c" for a commit, "main · 1a2b3c4" for a content-identified version. */
+export function shortCommit(commit: string | null | undefined): string {
+  if (!commit) return ''
+  return commit.startsWith('main@') ? `main · ${commit.slice(5, 12)}` : commit.slice(0, 7)
+}
+
+/** A short, stable fingerprint of text (FNV-1a, 2 × 32 bits), to tell versions apart without the API. */
+export function contentHash(text: string): string {
+  let a = 0x811c9dc5
+  let b = 0x01000193 ^ text.length
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193) >>> 0
+    b = Math.imul(b ^ c, 0x5bd1e995) >>> 0
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0').slice(0, 4)
+}
 
 export interface UpstreamState {
   commit: string | null
@@ -64,7 +82,7 @@ async function getJson(url: string) {
 }
 
 async function getText(url: string) {
-  const response = await fetch(url, { signal: timeoutSignal(30000) })
+  const response = await fetchRetry(url, {}, 3, 30000)
   if (!response.ok) throw new Error(`Download failed (HTTP ${response.status}): ${url}`)
   return response.text()
 }
@@ -83,13 +101,33 @@ export async function syncUpstream(api: Api, { force = false } = {}): Promise<Sy
   if (!force && Date.now() - checkedAt < DAY) return { status: 'skipped', commit: current, changed: [], missing: [] }
   await setSetting(api, 'upstream.checked_at', String(Date.now()))
 
-  const latest = String((await getJson(`https://api.github.com/repos/${REPO}/commits/main`)).sha ?? '')
-  if (!/^[0-9a-f]{40}$/.test(latest)) throw new Error('Unexpected answer from GitHub.')
-  if (latest === current) return { status: 'up_to_date', commit: latest, changed: [], missing: [] }
+  // The commit id comes from the GitHub API when it is reachable. Some phones cannot reach
+  // api.github.com from Layla's WebView while raw.githubusercontent.com works, so without it
+  // the files are read from the main branch and identified by a hash of their content.
+  let ref = 'main'
+  let latest: string | null = null
+  try {
+    const sha = String((await getJson(`https://api.github.com/repos/${REPO}/commits/main`)).sha ?? '')
+    if (/^[0-9a-f]{40}$/.test(sha)) {
+      if (sha === current) return { status: 'up_to_date', commit: sha, changed: [], missing: [] }
+      ref = sha
+      latest = sha
+    }
+  } catch {
+    // fall back to raw files from main
+  }
 
   const files = new Map<string, Record<string, unknown>>()
+  const sources: string[] = []
   for (const [file] of WANTED) {
-    if (!files.has(file)) files.set(file, moduleConstants(await getText(`https://raw.githubusercontent.com/${REPO}/${latest}/${file}`)))
+    if (files.has(file)) continue
+    const text = await getText(`https://raw.githubusercontent.com/${REPO}/${ref}/${file}`)
+    sources.push(text)
+    files.set(file, moduleConstants(text))
+  }
+  if (!latest) {
+    latest = `main@${contentHash(sources.join('\u0000'))}`
+    if (latest === current) return { status: 'up_to_date', commit: latest, changed: [], missing: [] }
   }
   const prompts: Record<string, string> = {}
   const missing: string[] = []
@@ -111,7 +149,7 @@ export async function syncUpstream(api: Api, { force = false } = {}): Promise<Sy
   await logActivity(
     api,
     'upstream',
-    `Hermes Agent ${latest.slice(0, 7)}: ${changed.length ? `${changed.length} prompt(s) updated` : 'no prompt changes'}${missing.length ? `; kept built-in: ${missing.join(', ')}` : ''}`,
+    `Hermes Agent ${shortCommit(latest)}: ${changed.length ? `${changed.length} prompt(s) updated` : 'no prompt changes'}${missing.length ? `; kept built-in: ${missing.join(', ')}` : ''}`,
   )
   return { status: 'updated', commit: latest, changed, missing }
 }
