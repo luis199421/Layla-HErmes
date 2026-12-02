@@ -88,7 +88,7 @@ describe('new app builds through the database', () => {
     expect(APP_VERSION).not.toBe('99.0.0')
   })
 
-  it('the background task downloads it only for the single-file install', async () => {
+  it('the background task downloads it for the single-file install, not the online one', async () => {
     const { api } = await setup()
     vi.stubGlobal('fetch', async (url: string) => {
       if (url.includes('version.json')) return ok(JSON.stringify({ version: '99.0.0' }))

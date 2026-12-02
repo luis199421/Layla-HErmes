@@ -102,7 +102,8 @@ export async function runTask(api: Api, codeSource: string) {
     const models = await checkModelReleases(api)
     if (models.newModels.length) log.push(`new models: ${models.newModels.join(', ')}`)
     // Single-file install: fetch the newest Hermes build so the app can load it on launch.
-    if ((await installKind(api)) === 'file') {
+    // (Unknown counts as a file install: versions before 1.6.0 did not record it.)
+    if ((await installKind(api)) !== 'web') {
       const v = await downloadLatestBuild(api)
       if (v) {
         log.push(`Hermes ${v} downloaded`)
