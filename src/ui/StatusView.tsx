@@ -5,7 +5,7 @@ import { cronjobTool, listJobs, type CronJob } from '../hermes/cron.ts'
 import { backgroundTaskState, type TaskInstallState } from './backgroundTask.ts'
 import { MemoryStore } from '../hermes/memory.ts'
 import { prompt } from '../hermes/prompts.ts'
-import { MOE_FALLBACK, RECOMMENDED_MOE, chooseEngine, listEngines, recommendedModel, testModel } from '../hermes/model.ts'
+import { MOE_FALLBACK, MOE_SINGLE, RECOMMENDED_MOE, chooseEngine, listEngines, recommendedModel, testModel } from '../hermes/model.ts'
 import { shortCommit, syncUpstream, upstreamState, type UpstreamState } from '../hermes/upstreamSync.ts'
 import { openExternal } from './openExternal.ts'
 import { diagnoseNetwork, isFetchBlocked, noteFetchBlocked, pageOrigin, queueNetJob, type NetCheck } from '../hermes/net.ts'
@@ -287,14 +287,21 @@ export function StatusView(props: {
         <small className="muted">{t('model.recommended', { name: model.name, size: model.sizeGb })}</small>
         <small className="muted">{t('model.moe', { name: RECOMMENDED_MOE.name, size: RECOMMENDED_MOE.sizeGb })}</small>
         <div className="row wrap">
-          <button className="chip" onClick={() => openExternal(RECOMMENDED_MOE.url)}>
-            {t('model.download', { name: RECOMMENDED_MOE.name })}
-          </button>
-          <button className="chip" onClick={() => openExternal(MOE_FALLBACK.url)}>
-            {t('model.download', { name: MOE_FALLBACK.name })}
-          </button>
+          {(RECOMMENDED_MOE.parts ?? [RECOMMENDED_MOE.url]).map((url, i, all) => (
+            <button key={url} className="primary" onClick={() => openExternal(url)}>
+              {all.length > 1 ? t('model.downloadPart', { n: i + 1, total: all.length }) : t('model.download', { name: RECOMMENDED_MOE.name })}
+            </button>
+          ))}
         </div>
+        {RECOMMENDED_MOE.parts && <small className="muted">{t('model.moeParts', { total: RECOMMENDED_MOE.parts.length })}</small>}
+        <small className="muted">{t('model.moeSingle', { name: MOE_SINGLE.name, size: MOE_SINGLE.sizeGb })}</small>
+        <button className="chip" onClick={() => openExternal(MOE_SINGLE.url)}>
+          {t('model.download', { name: MOE_SINGLE.name })}
+        </button>
         <small className="muted">{t('model.moeFallback', { name: MOE_FALLBACK.name, size: MOE_FALLBACK.sizeGb })}</small>
+        <button className="chip" onClick={() => openExternal(MOE_FALLBACK.url)}>
+          {t('model.download', { name: MOE_FALLBACK.name })}
+        </button>
       </section>
 
       <section className="card">

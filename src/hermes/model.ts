@@ -15,6 +15,8 @@ export interface ModelChoice {
   sizeGb: number
   url: string
   page: string
+  /** Download links of every part, for a GGUF split in several files. */
+  parts?: string[]
 }
 
 const hf = (repo: string, file: string) => ({
@@ -32,11 +34,21 @@ export const RECOMMENDED: { large: ModelChoice; small: ModelChoice } = {
 
 /**
  * For Layla's Streaming MoE (BigMoeOnEdge), which streams the experts from storage so the
- * file can be larger than RAM. Qwen4 35B-A3B (Dec 2026) has the same 3B active parameters
- * as Qwen3.6, so it runs at a similar speed. Layla imports one file, so this is the
- * single-file Q4_K_M; Unsloth's UD-Q4_K_M is split in two parts.
+ * file can be larger than RAM. Qwen4 35B-A3B (Dec 2026) has 3B active parameters like
+ * Qwen3.6. Unsloth's UD-Q3_K_XL keeps quality close to Q4 while reading fewer bytes per
+ * token from flash, which is what limits Streaming MoE. It comes in two parts; llama.cpp
+ * loads both when given the first one and the second sits in the same folder.
  */
+const UD_Q3 = 'UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL'
 export const RECOMMENDED_MOE: ModelChoice = {
+  name: 'Qwen4 35B-A3B (UD-Q3_K_XL)',
+  sizeGb: 30.9,
+  ...hf('unsloth/Qwen4-35B-A3B-GGUF', `${UD_Q3}-00001-of-00002.gguf`),
+  parts: [1, 2].map((n) => `https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/${UD_Q3}-0000${n}-of-00002.gguf`),
+}
+
+/** One file, for when Layla cannot load a split model. */
+export const MOE_SINGLE: ModelChoice = {
   name: 'Qwen4 35B-A3B (Q4_K_M)',
   sizeGb: 36.1,
   ...hf('lmstudio-community/Qwen4-35B-A3B-GGUF', 'Qwen4-35B-A3B-Q4_K_M.gguf'),
