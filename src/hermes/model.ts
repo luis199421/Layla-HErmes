@@ -30,8 +30,20 @@ export const RECOMMENDED: { large: ModelChoice; small: ModelChoice } = {
   small: { name: 'Hermes 3 8B (Q4_K_M)', sizeGb: 4.9, ...hf('NousResearch/Hermes-3-Llama-3.1-8B-GGUF', 'Hermes-3-Llama-3.1-8B.Q4_K_M.gguf') },
 }
 
-/** For Layla's Streaming MoE (BigMoeOnEdge): the model its authors measure on 12 GB phones. */
+/**
+ * For Layla's Streaming MoE (BigMoeOnEdge), which streams the experts from storage so the
+ * file can be larger than RAM. Qwen4 35B-A3B (Dec 2026) has the same 3B active parameters
+ * as Qwen3.6, so it runs at a similar speed. Layla imports one file, so this is the
+ * single-file Q4_K_M; Unsloth's UD-Q4_K_M is split in two parts.
+ */
 export const RECOMMENDED_MOE: ModelChoice = {
+  name: 'Qwen4 35B-A3B (Q4_K_M)',
+  sizeGb: 36.1,
+  ...hf('lmstudio-community/Qwen4-35B-A3B-GGUF', 'Qwen4-35B-A3B-Q4_K_M.gguf'),
+}
+
+/** If Layla's engine does not know the Qwen4 architecture yet, or storage is short. */
+export const MOE_FALLBACK: ModelChoice = {
   name: 'Qwen3.6 35B-A3B (UD-Q4_K_M)',
   sizeGb: 22.1,
   ...hf('unsloth/Qwen3.6-35B-A3B-GGUF', 'Qwen3.6-35B-A3B-UD-Q4_K_M.gguf'),

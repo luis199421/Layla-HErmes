@@ -5,7 +5,7 @@ import { cronjobTool, listJobs, type CronJob } from '../hermes/cron.ts'
 import { backgroundTaskState, type TaskInstallState } from './backgroundTask.ts'
 import { MemoryStore } from '../hermes/memory.ts'
 import { prompt } from '../hermes/prompts.ts'
-import { RECOMMENDED_MOE, chooseEngine, listEngines, recommendedModel, testModel } from '../hermes/model.ts'
+import { MOE_FALLBACK, RECOMMENDED_MOE, chooseEngine, listEngines, recommendedModel, testModel } from '../hermes/model.ts'
 import { shortCommit, syncUpstream, upstreamState, type UpstreamState } from '../hermes/upstreamSync.ts'
 import { openExternal } from './openExternal.ts'
 import { diagnoseNetwork, isFetchBlocked, noteFetchBlocked, pageOrigin, queueNetJob, type NetCheck } from '../hermes/net.ts'
@@ -286,9 +286,15 @@ export function StatusView(props: {
         {firstTokenMs && <small className="muted">{t('model.firstToken', { s: Math.round(firstTokenMs / 1000) })}</small>}
         <small className="muted">{t('model.recommended', { name: model.name, size: model.sizeGb })}</small>
         <small className="muted">{t('model.moe', { name: RECOMMENDED_MOE.name, size: RECOMMENDED_MOE.sizeGb })}</small>
-        <button className="chip" onClick={() => openExternal(RECOMMENDED_MOE.page)}>
-          {t('model.download', { name: RECOMMENDED_MOE.name })}
-        </button>
+        <div className="row wrap">
+          <button className="chip" onClick={() => openExternal(RECOMMENDED_MOE.url)}>
+            {t('model.download', { name: RECOMMENDED_MOE.name })}
+          </button>
+          <button className="chip" onClick={() => openExternal(MOE_FALLBACK.url)}>
+            {t('model.download', { name: MOE_FALLBACK.name })}
+          </button>
+        </div>
+        <small className="muted">{t('model.moeFallback', { name: MOE_FALLBACK.name, size: MOE_FALLBACK.sizeGb })}</small>
       </section>
 
       <section className="card">
