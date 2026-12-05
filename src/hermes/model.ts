@@ -30,6 +30,13 @@ export const RECOMMENDED: { large: ModelChoice; small: ModelChoice } = {
   small: { name: 'Hermes 3 8B (Q4_K_M)', sizeGb: 4.9, ...hf('NousResearch/Hermes-3-Llama-3.1-8B-GGUF', 'Hermes-3-Llama-3.1-8B.Q4_K_M.gguf') },
 }
 
+/** For Layla's Streaming MoE (BigMoeOnEdge): the model its authors measure on 12 GB phones. */
+export const RECOMMENDED_MOE: ModelChoice = {
+  name: 'Qwen3.6 35B-A3B (UD-Q4_K_M)',
+  sizeGb: 22.1,
+  ...hf('unsloth/Qwen3.6-35B-A3B-GGUF', 'Qwen3.6-35B-A3B-UD-Q4_K_M.gguf'),
+}
+
 /** navigator.deviceMemory is capped at 8, so "8" means 8 GB or more. */
 export function recommendedModel(deviceMemoryGb?: number): ModelChoice {
   return deviceMemoryGb !== undefined && deviceMemoryGb < 8 ? RECOMMENDED.small : RECOMMENDED.large

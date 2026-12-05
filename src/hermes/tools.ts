@@ -5,6 +5,7 @@ import { EXECUTE_CODE_SCHEMA, SKILL_RUN_SCRIPT_SCHEMA, WEB_EXTRACT_SCHEMA, runJa
 import { CRONJOB_SCHEMA, cronjobTool } from './cron.ts'
 import { SKILLS_INSTALL_SCHEMA, skillsInstallTool } from './hub.ts'
 import { isFetchBlocked, noteFetchBlocked, queueNetJob } from './net.ts'
+import { LITE_TOOL_DESCRIPTIONS, stripDescriptions } from './lite.ts'
 import { MEMORY_SCHEMA, memoryTool, type MemoryStore } from './memory.ts'
 import { prompt } from './prompts.ts'
 import { SESSION_SEARCH_SCHEMA, TODO_SCHEMA, sessionSearch, todoTool, type SessionState } from './sessions.ts'
@@ -64,10 +65,12 @@ function liveDescription(s: Schema): string {
   return s.description
 }
 
-export function toolDefinitions(names: string[] = ALL_TOOLS) {
+export function toolDefinitions(names: string[] = ALL_TOOLS, { lite = false } = {}) {
   return ALL_SCHEMAS.filter((s) => names.includes(s.name)).map((s) => ({
     type: 'function' as const,
-    function: { name: s.name, description: liveDescription(s), parameters: s.parameters },
+    function: lite
+      ? { name: s.name, description: LITE_TOOL_DESCRIPTIONS[s.name] ?? liveDescription(s), parameters: stripDescriptions(s.parameters) as Record<string, unknown> }
+      : { name: s.name, description: liveDescription(s), parameters: s.parameters },
   }))
 }
 

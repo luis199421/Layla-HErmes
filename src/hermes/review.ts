@@ -7,7 +7,8 @@
 // right after the reply and is cancelled the moment the user sends a new message
 // (cancel_background_review_for_live_turn).
 import { getSetting, logActivity, setSetting, type Api } from './db.ts'
-import { runConversation } from './agent.ts'
+import { loadSettings, runConversation } from './agent.ts'
+import { LITE_REVIEW } from './lite.ts'
 import { MemoryStore } from './memory.ts'
 import { prompt } from './prompts.ts'
 import type { ChatMsg, SessionState } from './sessions.ts'
@@ -56,8 +57,10 @@ export async function runBackgroundReview(opts: {
   const { api, memoryDue, skillDue } = opts
   if (!memoryDue && !skillDue) return null
   const kind: ReviewResult['kind'] = memoryDue && skillDue ? 'combined' : memoryDue ? 'memory' : 'skills'
-  const reviewPrompt =
-    kind === 'combined'
+  const lite = (await getSetting(api, 'agent.lite')) === 'true'
+  const reviewPrompt = lite
+    ? LITE_REVIEW[kind]
+    : kind === 'combined'
       ? prompt('COMBINED_REVIEW_PROMPT')
       : kind === 'memory'
         ? prompt('MEMORY_REVIEW_PROMPT')
@@ -88,6 +91,8 @@ export async function runBackgroundReview(opts: {
     onProgress: opts.onProgress,
     maxIterations: 8,
     countNudges: false,
+    lite,
+    firstTokenTimeoutMs: (await loadSettings(api)).firstTokenTimeoutMs,
   })
 
   const actions = result.added

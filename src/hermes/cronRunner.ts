@@ -53,6 +53,7 @@ export async function runCronJob(api: Api, job: CronJob, opts: { signal?: AbortS
       toolNames: CRON_TOOLS,
       maxIterations: Math.min(settings.maxIterations, 8),
       countNudges: false,
+      lite: settings.lite,
       signal: opts.signal,
     })
     if (opts.signal?.aborted) throw new DOMExceptionLike('aborted')

@@ -8,6 +8,8 @@ import { StatusView } from './ui/StatusView.tsx'
 import { HistoryDrawer } from './ui/HistoryDrawer.tsx'
 import { useT, type Key } from './i18n.ts'
 import { recommendedModel } from './hermes/model.ts'
+import { setSetting } from './hermes/db.ts'
+import { DEFAULTS, loadSettings } from './hermes/agent.ts'
 import { openExternal } from './ui/openExternal.ts'
 import { Markdown } from './ui/Markdown.tsx'
 
@@ -23,6 +25,15 @@ const TABS: { id: Tab; label: Key; icon: string }[] = [
 export default function App() {
   const hermes = useHermes()
   const t = useT()
+  // Count the seconds while thinking, to show how long the model has been at it.
+  const since = hermes.status.kind === 'thinking' ? hermes.status.since : null
+  const [elapsed, setElapsed] = useState<{ since: number; s: number } | null>(null)
+  useEffect(() => {
+    if (since === null) return
+    const timer = setInterval(() => setElapsed({ since, s: Math.round((Date.now() - since) / 1000) }), 1000)
+    return () => clearInterval(timer)
+  }, [since])
+  const thinkingFor = elapsed && elapsed.since === since ? elapsed.s : 0
   const [tab, setTab] = useState<Tab>('chat')
   const [showHistory, setShowHistory] = useState(false)
 
@@ -35,7 +46,9 @@ export default function App() {
             <div className="title">Hermes</div>
             <div className="subtitle">
               {hermes.status.kind === 'thinking'
-                ? t('status.thinking')
+                ? thinkingFor >= 10
+                  ? t('status.thinkingFor', { s: thinkingFor })
+                  : t('status.thinking')
                 : hermes.status.kind === 'reviewing'
                   ? t('status.reviewing', { what: t(hermes.status.label) })
                   : hermes.status.kind === 'cron'
@@ -135,6 +148,31 @@ function ChatView({ hermes }: { hermes: ReturnType<typeof useHermes> }) {
         ))}
       </div>
       {hermes.status.kind === 'error' && <div className="banner error">{hermes.status.message}</div>}
+      {hermes.status.kind === 'slowModel' && (
+        <div className="banner warn model-card">
+          <b>{t('model.slowTitle')}</b>
+          <p>
+            {t('model.slowBody', {
+              time: hermes.status.seconds >= 120 ? `${Math.round(hermes.status.seconds / 60)} min` : `${hermes.status.seconds} s`,
+            })}
+          </p>
+          <div className="row wrap">
+            <button
+              className="primary"
+              onClick={async () => {
+                const current = (await loadSettings(layla)).firstTokenTimeoutMs || DEFAULTS.firstTokenTimeoutMs
+                await setSetting(layla, 'agent.first_token_timeout_ms', String(current * 2))
+                void hermes.retryLast()
+              }}
+            >
+              {t('model.waitLonger')}
+            </button>
+            <button className="chip" onClick={() => void hermes.retryLast()}>
+              {t('model.retry')}
+            </button>
+          </div>
+        </div>
+      )}
       {hermes.status.kind === 'noModel' && (
         <NoModelCard error={hermes.status.error} tried={hermes.status.tried} onRetry={() => void hermes.retryLast()} />
       )}

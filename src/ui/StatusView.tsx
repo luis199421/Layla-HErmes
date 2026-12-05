@@ -5,7 +5,7 @@ import { cronjobTool, listJobs, type CronJob } from '../hermes/cron.ts'
 import { backgroundTaskState, type TaskInstallState } from './backgroundTask.ts'
 import { MemoryStore } from '../hermes/memory.ts'
 import { prompt } from '../hermes/prompts.ts'
-import { chooseEngine, listEngines, recommendedModel, testModel } from '../hermes/model.ts'
+import { RECOMMENDED_MOE, chooseEngine, listEngines, recommendedModel, testModel } from '../hermes/model.ts'
 import { shortCommit, syncUpstream, upstreamState, type UpstreamState } from '../hermes/upstreamSync.ts'
 import { openExternal } from './openExternal.ts'
 import { diagnoseNetwork, isFetchBlocked, noteFetchBlocked, pageOrigin, queueNetJob, type NetCheck } from '../hermes/net.ts'
@@ -82,6 +82,9 @@ export function StatusView(props: {
   const [syncing, setSyncing] = useState(false)
   const [netChecks, setNetChecks] = useState<NetCheck[] | null>(null)
   const [netTesting, setNetTesting] = useState(false)
+  const [lite, setLite] = useState(false)
+  const [waitMin, setWaitMin] = useState(String(DEFAULTS.firstTokenTimeoutMs / 60_000))
+  const [firstTokenMs, setFirstTokenMs] = useState<number | null>(null)
   const model = recommendedModel((navigator as Navigator & { deviceMemory?: number }).deviceMemory)
   const isAutoUpdate = typeof location !== 'undefined' && location.href.startsWith(SITE_URL)
 
@@ -102,6 +105,10 @@ export function StatusView(props: {
     setUpstream(await upstreamState(api))
     setEngineChoice((await getSetting(api, 'engine.choice')) || 'auto')
     setEngines(await listEngines(api))
+    setLite((await getSetting(api, 'agent.lite')) === 'true')
+    const wait = Number(await getSetting(api, 'agent.first_token_timeout_ms')) || DEFAULTS.firstTokenTimeoutMs
+    setWaitMin(String(Math.round(wait / 60_000)))
+    setFirstTokenMs(Number(await getSetting(api, 'model.first_token_ms')) || null)
   }, [api, isAutoUpdate])
   useEffect(() => {
     // load() is async: its setState calls happen after awaits, not synchronously in the effect.
@@ -244,7 +251,44 @@ export function StatusView(props: {
           </button>
         </div>
         {modelMessage && <small className="muted">{modelMessage}</small>}
+        <label className="pick">
+          <input
+            type="checkbox"
+            checked={lite}
+            onChange={async (e) => {
+              setLite(e.target.checked)
+              await setSetting(api, 'agent.lite', e.target.checked ? 'true' : 'false')
+            }}
+          />
+          <span>
+            <b>{t('model.lite')}</b>
+            <br />
+            <small className="muted">{t('model.liteHelp')}</small>
+          </span>
+        </label>
+        <div className="kv">
+          <span>{t('model.wait')}</span>
+          <span>
+            <input
+              className="num"
+              value={waitMin}
+              inputMode="numeric"
+              onChange={(e) => setWaitMin(e.target.value)}
+              onBlur={async () => {
+                const minutes = Math.min(60, Math.max(1, Number(waitMin) || DEFAULTS.firstTokenTimeoutMs / 60_000))
+                setWaitMin(String(minutes))
+                await setSetting(api, 'agent.first_token_timeout_ms', String(minutes * 60_000))
+              }}
+            />{' '}
+            {t('model.minutes')}
+          </span>
+        </div>
+        {firstTokenMs && <small className="muted">{t('model.firstToken', { s: Math.round(firstTokenMs / 1000) })}</small>}
         <small className="muted">{t('model.recommended', { name: model.name, size: model.sizeGb })}</small>
+        <small className="muted">{t('model.moe', { name: RECOMMENDED_MOE.name, size: RECOMMENDED_MOE.sizeGb })}</small>
+        <button className="chip" onClick={() => openExternal(RECOMMENDED_MOE.page)}>
+          {t('model.download', { name: RECOMMENDED_MOE.name })}
+        </button>
       </section>
 
       <section className="card">

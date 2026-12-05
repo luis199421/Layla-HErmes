@@ -21,6 +21,7 @@ import {
 import { toApiMessages, type ChatMsg, type SessionState } from './sessions.ts'
 import { getMeta, skillIndexLines, bumpView, type SkillContext } from './skills.ts'
 import { ALL_TOOLS, runTool, toolDefinitions } from './tools.ts'
+import { LITE_GUIDANCE, LITE_PLATFORM_HINT, liteSkillsBlock } from './lite.ts'
 
 // Hermes Agent defaults to 10 and 10. Chats on a phone are short, so this port reviews twice
 // as often (and also at the end of every real conversation, see ui/useHermes.ts).
@@ -29,8 +30,10 @@ export const DEFAULTS = {
   skillNudgeInterval: 5,
   maxIterations: 12,
   historyChars: 12000,
+  /** Light mode (see lite.ts): shorter instructions for slow models such as Streaming MoE. */
+  lite: false,
   /** With nothing streamed for this long, the model is treated as not loaded (port addition). */
-  firstTokenTimeoutMs: 180_000,
+  firstTokenTimeoutMs: 600_000,
 }
 
 /** Thrown when the model produced nothing at all within firstTokenTimeoutMs. */
@@ -56,6 +59,7 @@ export async function loadSettings(api: Api) {
     maxIterations: await getNumberSetting(api, 'agent.max_iterations', DEFAULTS.maxIterations),
     historyChars: await getNumberSetting(api, 'agent.history_chars', DEFAULTS.historyChars),
     firstTokenTimeoutMs: await getNumberSetting(api, 'agent.first_token_timeout_ms', DEFAULTS.firstTokenTimeoutMs),
+    lite: (await getSetting(api, 'agent.lite')) === 'true',
   }
 }
 
@@ -96,13 +100,28 @@ function timestampLine(startedAt: number): string {
   if (new Date(startedAt).toDateString() !== new Date().toDateString()) {
     line += `\nToday's date (as of the last context rebuild): ${fmt(Date.now())} — trust this over the start date for what day it is now.`
   }
-  line += `\nCurrent time: ${new Date().toTimeString().slice(0, 5)}`
+  // No clock time here: the prompt stays byte-identical all day, so Layla can reuse the work
+  // it already did on it (prefix cache) instead of re-reading thousands of tokens every turn.
   return line + '\nPlatform: layla (Android)'
 }
 
 /** agent/system_prompt.build_system_prompt_parts, reduced to what exists here. */
-export async function buildSystemPrompt(api: Api, memory: MemoryStore, toolNames: string[], startedAt: number) {
+export async function buildSystemPrompt(api: Api, memory: MemoryStore, toolNames: string[], startedAt: number, { lite = false } = {}) {
   const soul = (await getSetting(api, 'soul'))?.trim()
+  if (lite) {
+    return [
+      soul || prompt('DEFAULT_AGENT_IDENTITY'),
+      LITE_GUIDANCE,
+      LITE_PLATFORM_HINT,
+      toolNames.includes('skill_view') ? liteSkillsBlock(await skillIndexLines(api)) : '',
+      memory.formatForSystemPrompt('memory') ?? '',
+      memory.formatForSystemPrompt('user') ?? '',
+      await languageLine(api),
+      timestampLine(startedAt),
+    ]
+      .filter((p) => p && p.trim())
+      .join('\n\n')
+  }
   const toolGuidance = [
     toolNames.includes('memory') ? MEMORY_GUIDANCE : null,
     toolNames.includes('session_search') ? prompt('SESSION_SEARCH_GUIDANCE') : null,
@@ -153,6 +172,10 @@ export interface TurnOptions {
   countNudges?: boolean
   /** Streaming only: give up when nothing at all arrives for this long. */
   firstTokenTimeoutMs?: number
+  /** Light mode: compact prompt and tool descriptions. */
+  lite?: boolean
+  /** Called once per turn with how long the model took to produce anything. */
+  onFirstToken?: (ms: number) => void
   memoryNudgeInterval?: number
   skillNudgeInterval?: number
 }
@@ -183,7 +206,11 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
     memoryNudgeInterval = DEFAULTS.memoryNudgeInterval,
     skillNudgeInterval = DEFAULTS.skillNudgeInterval,
     firstTokenTimeoutMs = DEFAULTS.firstTokenTimeoutMs,
+    lite = DEFAULTS.lite,
+    onFirstToken,
   } = opts
+  const turnStarted = Date.now()
+  let firstTokenSeen = false
 
   // turn_context._tick_memory_nudge: decided when the turn starts.
   let memoryReviewDue = false
@@ -195,8 +222,8 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
     }
   }
 
-  const system = opts.systemOverride ?? (await buildSystemPrompt(api, memory, toolNames, startedAt))
-  const tools = toolDefinitions(toolNames)
+  const system = opts.systemOverride ?? (await buildSystemPrompt(api, memory, toolNames, startedAt, { lite }))
+  const tools = toolDefinitions(toolNames, { lite })
   const added: ChatMsg[] = []
   let toolCalls = 0
   let finalText = ''
@@ -240,6 +267,10 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
       const alive = () => {
         if (timer) clearTimeout(timer)
         timer = null
+        if (!firstTokenSeen) {
+          firstTokenSeen = true
+          onFirstToken?.(Date.now() - turnStarted)
+        }
       }
       const stream = api.chat.completions.stream({ ...request, signal: local.signal })
       stream.on('chunk', alive)
@@ -259,7 +290,8 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
         if (timedOut) throw new ModelTimeoutError(Math.round(firstTokenTimeoutMs / 1000))
         throw error
       } finally {
-        alive()
+        if (timer) clearTimeout(timer)
+        timer = null
         signal?.removeEventListener('abort', follow)
       }
     } else {

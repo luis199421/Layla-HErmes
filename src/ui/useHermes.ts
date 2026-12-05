@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { LaylaAbortError, LaylaSDK } from '@layla-network/sdk'
 import { getSetting, migrate, setSetting } from '../hermes/db.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
-import { expandSlashSkill, loadSettings, runConversation, supportsTools } from '../hermes/agent.ts'
+import { ModelTimeoutError, expandSlashSkill, loadSettings, runConversation, supportsTools } from '../hermes/agent.ts'
 import { MemoryStore } from '../hermes/memory.ts'
 import { runBackgroundReview } from '../hermes/review.ts'
 import { createSession, getSession, latestSession, saveSession, type ChatMsg, type Session } from '../hermes/sessions.ts'
@@ -22,11 +22,12 @@ export const layla = new LaylaSDK()
 export type Status =
   | { kind: 'loading' }
   | { kind: 'idle' }
-  | { kind: 'thinking' }
+  | { kind: 'thinking'; since: number }
   | { kind: 'reviewing'; label: Key }
   | { kind: 'cron'; name: string }
   | { kind: 'recovering' }
   | { kind: 'noModel'; error?: string; tried: string[] }
+  | { kind: 'slowModel'; seconds: number }
   | { kind: 'error'; message: string }
 
 export function useHermes() {
@@ -150,8 +151,14 @@ export function useHermes() {
    */
   const performTurn = useCallback(
     async (s: HermesSession) => {
-      const settings = await loadSettings(layla)
+      let settings = await loadSettings(layla)
       const controller = new AbortController()
+      /** Slow models (Streaming MoE): switch to light mode once and say so in the chat. */
+      const enableLite = async (seconds: number) => {
+        await setSetting(layla, 'agent.lite', 'true')
+        settings = { ...settings, lite: true }
+        s.messages.push({ role: 'assistant', hidden: true, content: t('model.liteOn', { s: seconds }) })
+      }
       turnAbort.current = controller
       const attempt = async () => {
         let added: ChatMsg[] = []
@@ -169,6 +176,10 @@ export function useHermes() {
               added = msgs
               setDraft(msgs.map((m) => ({ ...m })))
             },
+            onFirstToken: (ms) => {
+              void setSetting(layla, 'model.first_token_ms', String(ms))
+              if (ms > 90_000 && !settings.lite) void enableLite(Math.round(ms / 1000))
+            },
             ...settings,
           })
           if (result.memoryReviewDue || result.skillReviewDue) {
@@ -183,15 +194,32 @@ export function useHermes() {
         }
       }
 
-      setStatus({ kind: 'thinking' })
+      setStatus({ kind: 'thinking', since: Date.now() })
       let outcome = await attempt()
       const producedNothing = (r: typeof outcome) => !r.added.some((m) => m.content.trim() || m.tool_calls?.length)
+      // A model that is loaded but slow (Streaming MoE reading thousands of prompt tokens)
+      // is not a missing model: retry once in light mode, then say it is slow.
+      if (!outcome.ok && outcome.error instanceof ModelTimeoutError && !controller.signal.aborted) {
+        if (!settings.lite) {
+          await enableLite(Math.round(settings.firstTokenTimeoutMs / 1000))
+          setDraft([])
+          setStatus({ kind: 'thinking', since: Date.now() })
+          outcome = await attempt()
+        }
+        if (!outcome.ok && outcome.error instanceof ModelTimeoutError && !controller.signal.aborted) {
+          setStatus({ kind: 'slowModel', seconds: Math.round(settings.firstTokenTimeoutMs / 1000) })
+          turnAbort.current = null
+          setDraft([])
+          await persist(s)
+          return
+        }
+      }
       if (!outcome.ok && !controller.signal.aborted && producedNothing(outcome)) {
         setDraft([])
         setStatus({ kind: 'recovering' })
         const recovery = await recoverModel(layla)
         if (recovery.recovered && !controller.signal.aborted) {
-          setStatus({ kind: 'thinking' })
+          setStatus({ kind: 'thinking', since: Date.now() })
           outcome = await attempt()
         }
         if (!outcome.ok && !controller.signal.aborted && producedNothing(outcome)) {
