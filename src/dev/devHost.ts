@@ -4,31 +4,19 @@
 import { installLaylaMock, mockToolCall } from '@layla-network/sdk'
 import initSqlJs from 'sql.js'
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
-import { setAgentTransport } from '../hermes/laylaAgent.ts'
 
-/** ?noagents simulates a Layla without run_agent; otherwise a fake shell answers. */
-function installAgentMock() {
-  const listeners = new Set<(e: { event: string; id?: string; data?: Record<string, unknown> | null }) => void>()
-  const emit = (e: { event: string; id?: string; data?: Record<string, unknown> | null }) => setTimeout(() => listeners.forEach((l) => l(e)), 150)
-  setAgentTransport({
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    post(message) {
-      const id = message.id as string
-      if (/[?&]noagents\b/.test(location.search)) return emit({ event: 'on_error', id, data: { message: 'Unknown command: run_agent' } })
-      const data = message.data as { agent?: { id: string; name: string }; params?: Record<string, string> }
-      const command = data.params?.command ?? data.params?.query ?? ''
-      const output = /python3/.test(command)
-        ? 'Shell OK\nPython 4'
-        : data.agent?.id === 'hermes-web-search'
-          ? `1. ${command} — https://example.com\nSimulated result.`
-          : `(simulated shell) $ ${command}`
-      emit({ event: 'on_run_agent_progress', id, data: { type: 'agent_started', status: `Starting agent ${data.agent?.name}...` } })
-      emit({ event: 'on_run_agent_response', id, data: { run_id: id, agent_id: data.agent?.id, agent_name: data.agent?.name, output, error: null, img_path: null } })
-    },
-  })
+/** The SDK mock's run_agent: a fake shell; ?noagents simulates a Layla without run_agent. */
+const runAgent = async (request: { agent?: unknown; agent_id?: string; params?: Record<string, unknown> }) => {
+  if (/[?&]noagents\b/.test(location.search)) throw new Error('Unknown command in received message: run_agent')
+  const agent = (request.agent ?? { id: request.agent_id, name: request.agent_id }) as { id: string; name: string }
+  const command = String(request.params?.command ?? request.params?.query ?? '')
+  const output = /python3/.test(command)
+    ? 'Shell OK\nPython 4'
+    : agent.id === 'hermes-web-search'
+      ? `1. ${command} — https://example.com\nSimulated result.`
+      : `(simulated shell) $ ${command}`
+  await new Promise((r) => setTimeout(r, 150))
+  return { run_id: `run-${Date.now()}`, agent_id: agent.id, agent_name: agent.name, output, error: null, img_path: null }
 }
 
 const SKILL = `---
@@ -46,11 +34,11 @@ description: Use when planning weekly meals. Short plan.
 export async function installDevHost() {
   const SQL = await initSqlJs({ locateFile: () => wasmUrl })
   const db = new SQL.Database()
-  installAgentMock()
 
   installLaylaMock({
     executionContext: { app_version: '8.0.0', character: null, session_id: null },
     latencyMs: 20,
+    runAgent: runAgent as never,
     tokenDelayMs: 15,
     executeSql: (query, params) => {
       // ?nomodel: give up on the silent model after 3 s instead of 3 minutes.

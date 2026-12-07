@@ -128,3 +128,33 @@ describe('older Layla without ids', () => {
     expect(await agentSupport(api)).toBe('unsupported')
   })
 })
+
+describe('with SDK 8.0.2 (layla.agents.run)', () => {
+  it('uses the SDK function and passes the agent, input and params', async () => {
+    const { api } = await setup()
+    const calls: unknown[][] = []
+    ;(api as unknown as { agents: unknown }).agents = {
+      run: async (...args: unknown[]) => {
+        calls.push(args)
+        ;(args[1] as { onProgress: (p: object) => void }).onProgress({ type: 'agent_started', status: 'Starting' })
+        return { run_id: 'r', agent_id: 'hermes-shell', agent_name: 'Hermes Shell', output: 'ok', error: null, img_path: null }
+      },
+    }
+    expect(await agentSupport(api)).toBe('unknown')
+    expect(await terminalTool(api, { command: 'pwd' })).toMatchObject({ success: true, output: 'ok' })
+    expect((calls[0][0] as { id: string }).id).toBe('hermes-shell')
+    expect(calls[0][1]).toMatchObject({ input: 'pwd', params: { command: 'pwd' } })
+    expect(await agentSupport(api)).toBe('ok')
+  })
+
+  it('an older Layla rejecting the command turns the tools off', async () => {
+    const { api } = await setup()
+    ;(api as unknown as { agents: unknown }).agents = {
+      run: async () => {
+        throw new Error('Unknown command in received message: run_agent')
+      },
+    }
+    await expect(webSearchTool(api, { query: 'x' })).rejects.toThrow(/cannot run agents/)
+    expect(await agentSupport(api)).toBe('unsupported')
+  })
+})

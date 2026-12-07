@@ -6,9 +6,8 @@
 // confirm ("Run the agent …?"), then answers with `on_run_agent_progress` events and one
 // `on_run_agent_response` ({run_id, agent_id, agent_name, output, error, img_path}). An agent
 // whose tool lets the AI choose its inputs takes them from `params` instead, since nobody
-// is there to ask. The published SDK (8.0.1) has no wrapper for this yet, so Hermes posts
-// the message itself on the same channel the SDK uses, tagged with its own id so the two
-// never mix.
+// is there to ask. SDK 8.0.2 wraps this as `layla.agents.run(agent, options)`, which Hermes
+// uses; a copy built with an older SDK posts the same message itself on the SDK's channel.
 import { getSetting, logActivity, setSetting, type Api } from './db.ts'
 
 export interface AgentDefinition {
@@ -118,8 +117,14 @@ const UNSUPPORTED = /unknown (command|cmd)|unsupported (command|cmd)|not (suppor
 
 export type AgentSupport = 'ok' | 'unsupported' | 'unknown'
 
+type SdkAgents = { run(agent: string | Record<string, unknown>, options?: Record<string, unknown>): Promise<Record<string, unknown>> }
+const sdkAgents = (api: Api): SdkAgents | null => {
+  const agents = (api as unknown as { agents?: SdkAgents }).agents
+  return typeof agents?.run === 'function' ? agents : null
+}
+
 export async function agentSupport(api: Api): Promise<AgentSupport> {
-  if (!transport()) return 'unsupported'
+  if (!customTransport && !sdkAgents(api)) return 'unsupported'
   const value = await getSetting(api, 'layla.agents')
   return value === 'ok' || value === 'unsupported' ? value : 'unknown'
 }
@@ -150,6 +155,8 @@ async function runOnce(
   api: Api,
   opts: Parameters<typeof runLaylaAgent>[1],
 ): Promise<AgentRunResult> {
+  const sdk = customTransport ? null : sdkAgents(api)
+  if (sdk) return runWithSdk(api, sdk, opts)
   const t = transport()
   if (!t) throw new AgentsUnavailableError('Layla agents can only run inside the Layla app.')
   const id = `hermes-agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -201,11 +208,7 @@ async function runOnce(
       } else if (event.event === 'on_error') {
         const message = String((d as { message?: unknown }).message ?? 'Layla could not run the agent.')
         finish(() => {
-          if (UNSUPPORTED.test(message)) {
-            void setSetting(api, 'layla.agents', 'unsupported')
-            void logActivity(api, 'model', `This Layla version cannot run agents: ${message}`)
-            reject(new AgentsUnavailableError(`This Layla version cannot run agents (${message}). Update Layla to 8.0.0-alpha1 or newer.`))
-          } else reject(new Error(message))
+          reject(UNSUPPORTED.test(message) ? unsupported(api, message) : new Error(message))
         })
       }
     })
@@ -226,6 +229,55 @@ async function runOnce(
       finish(() => reject(error instanceof Error ? error : new Error(String(error))))
     }
   })
+}
+
+function unsupported(api: Api, message: string) {
+  void setSetting(api, 'layla.agents', 'unsupported')
+  void logActivity(api, 'model', `This Layla version cannot run agents: ${message}`)
+  return new AgentsUnavailableError(`This Layla version cannot run agents (${message}). Update Layla to 8.0.0-alpha1 or newer.`)
+}
+
+async function runWithSdk(api: Api, sdk: SdkAgents, opts: Parameters<typeof runLaylaAgent>[1]): Promise<AgentRunResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const controller = new AbortController()
+  const stop = () => controller.abort()
+  opts.signal?.addEventListener('abort', stop, { once: true })
+  try {
+    const run = sdk.run(opts.agent ? (opts.agent as unknown as Record<string, unknown>) : String(opts.agentId), {
+      input: opts.input ?? '',
+      ...(opts.params ? { params: opts.params } : {}),
+      signal: controller.signal,
+      onProgress: (d: Record<string, unknown>) =>
+        opts.onProgress?.({
+          type: String(d.type ?? ''),
+          status: typeof d.status === 'string' ? d.status : undefined,
+          toolName: typeof d.tool_name === 'string' ? d.tool_name : undefined,
+          error: typeof d.error === 'string' ? d.error : null,
+        }),
+    })
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort()
+        reject(new Error('The agent run took too long, or nobody confirmed it in Layla.'))
+      }, opts.timeoutMs ?? 600_000)
+    })
+    const d = await Promise.race([run, limit])
+    await setSetting(api, 'layla.agents', 'ok')
+    return {
+      output: typeof d.output === 'string' ? d.output : d.output == null ? '' : JSON.stringify(d.output),
+      error: typeof d.error === 'string' && d.error ? d.error : null,
+      imgPath: typeof d.img_path === 'string' ? d.img_path : null,
+      runId: typeof d.run_id === 'string' ? d.run_id : null,
+    }
+  } catch (error) {
+    if (opts.signal?.aborted) throw new Error('Stopped.', { cause: error })
+    const message = error instanceof Error ? error.message : String(error)
+    if (UNSUPPORTED.test(message)) throw unsupported(api, message)
+    throw error instanceof Error ? error : new Error(message, { cause: error })
+  } finally {
+    clearTimeout(timer)
+    opts.signal?.removeEventListener('abort', stop)
+  }
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n… [${text.length - max} more characters cut]` : text)
