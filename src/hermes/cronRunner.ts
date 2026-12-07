@@ -9,9 +9,13 @@ import { claimJob, dueJobs, markRun, releaseJob, type CronJob } from './cron.ts'
 import { MemoryStore } from './memory.ts'
 import { createSession, saveSession, type ChatMsg } from './sessions.ts'
 import { ALL_TOOLS } from './tools.ts'
+import { AGENT_TOOLS } from './laylaAgent.ts'
 
-/** A cron run must not schedule more cron jobs or install skills from the internet unattended. */
-export const CRON_TOOLS = ALL_TOOLS.filter((t) => t !== 'cronjob_manage' && t !== 'skills_install')
+/**
+ * A cron run must not schedule more cron jobs or install skills from the internet unattended,
+ * and it cannot use Layla agents (terminal, web_search): Layla asks the user to confirm each run.
+ */
+export const CRON_TOOLS = ALL_TOOLS.filter((t) => !['cronjob_manage', 'skills_install', ...AGENT_TOOLS].includes(t))
 
 export interface CronRunResult {
   job: CronJob

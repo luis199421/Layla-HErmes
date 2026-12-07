@@ -6,6 +6,7 @@ import { CRONJOB_SCHEMA, cronjobTool } from './cron.ts'
 import { SKILLS_INSTALL_SCHEMA, skillsInstallTool } from './hub.ts'
 import { isFetchBlocked, noteFetchBlocked, queueNetJob } from './net.ts'
 import { LITE_TOOL_DESCRIPTIONS, stripDescriptions } from './lite.ts'
+import { TERMINAL_SCHEMA, WEB_SEARCH_SCHEMA, terminalTool, webSearchTool } from './laylaAgent.ts'
 import { MEMORY_SCHEMA, memoryTool, type MemoryStore } from './memory.ts'
 import { prompt } from './prompts.ts'
 import { SESSION_SEARCH_SCHEMA, TODO_SCHEMA, sessionSearch, todoTool, type SessionState } from './sessions.ts'
@@ -34,7 +35,9 @@ const ALL_SCHEMAS: Schema[] = [
   SKILL_MANAGE_SCHEMA,
   SKILLS_INSTALL_SCHEMA,
   SKILL_RUN_SCRIPT_SCHEMA,
+  TERMINAL_SCHEMA,
   EXECUTE_CODE_SCHEMA,
+  WEB_SEARCH_SCHEMA,
   WEB_EXTRACT_SCHEMA,
   SESSION_SEARCH_SCHEMA,
   TODO_SCHEMA,
@@ -53,6 +56,8 @@ export const EMOJI: Record<string, string> = {
   skill_run_script: '▶️',
   execute_code: '💻',
   web_extract: '🌐',
+  terminal: '🖥️',
+  web_search: '🔍',
 }
 
 /** The background review fork only gets the learning tools (background_review._review_tool_whitelist). */
@@ -81,6 +86,7 @@ export interface ToolRuntime {
   sessionId: number | null
   skills: SkillContext
   allowed: string[]
+  signal?: AbortSignal
 }
 
 export interface ToolOutcome {
@@ -119,6 +125,10 @@ function label(name: string, args: Record<string, unknown>, result: Record<strin
       return `${icon} Ran code${result.logs && (result.logs as string[]).length ? ` (${(result.logs as string[]).length} log lines)` : ''}`
     case 'skill_run_script':
       return `${icon} Ran ${args.name}/${args.file_path}`
+    case 'terminal':
+      return `${icon} $ ${String(args.command ?? '').split('\n')[0].slice(0, 80)}`
+    case 'web_search':
+      return `${icon} Searched: ${String(args.query ?? '').slice(0, 80)}`
     case 'web_extract':
       return `${icon} Read ${(Array.isArray(args.urls) ? args.urls : [args.url]).filter(Boolean).join(', ').slice(0, 80)}`
     default:
@@ -189,6 +199,12 @@ export async function runTool(name: string, rawArgs: string, rt: ToolRuntime): P
           break
         case 'web_extract':
           result = await webExtract(args)
+          break
+        case 'terminal':
+          result = await terminalTool(rt.api, args, rt.signal)
+          break
+        case 'web_search':
+          result = await webSearchTool(rt.api, args, rt.signal)
           break
         default:
           result = { success: false, error: `Unknown tool '${name}'.` }

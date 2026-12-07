@@ -12,6 +12,7 @@ import { diagnoseNetwork, isFetchBlocked, noteFetchBlocked, pageOrigin, queueNet
 import { APP_VERSION, SITE_URL, checkModelReleases, compareVersions } from '../hermes/updates.ts'
 import { applyBuild, findNewerBuild } from '../selfUpdate.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
+import { AgentsCard } from './AgentsCard.tsx'
 import { LANGUAGES, resolveLang, setLang, t as translate, useT, type Lang } from '../i18n.ts'
 
 const ACTIVITY_ICON: Record<string, string> = {
@@ -303,6 +304,8 @@ export function StatusView(props: {
           {t('model.download', { name: MOE_FALLBACK.name })}
         </button>
       </section>
+
+      <AgentsCard api={api} />
 
       <section className="card">
         <b>{t('upstream.title')}</b>

@@ -75,8 +75,9 @@ export function checkJavaScript(code: string): string | null {
     /:\s*\n\s{4}\S/.test(text) && !/[{};]/.test(text)
   if (python) {
     return (
-      'This is Python. execute_code only runs JavaScript, and nothing on this phone can run Python. ' +
-      'If the user asked for a program, write the full code in your reply in a ```python code block instead of running it.'
+      'This is Python. execute_code only runs JavaScript. To run Python, use the terminal tool if you have it ' +
+      "(python3 -c '...' or write a .py file and run it). Otherwise, if the user asked for a program, write the full " +
+      'code in your reply in a ```python code block instead of running it.'
     )
   }
   if (lines.some((l) => /^import\s.+\sfrom\s|^import\s*['"]|^export\s/.test(l)) || /\brequire\s*\(/.test(text)) {

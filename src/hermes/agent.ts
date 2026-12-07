@@ -14,6 +14,7 @@ import { MemoryStore } from './memory.ts'
 import {
   HERMES_AGENT_HELP_GUIDANCE,
   LAYLA_PLATFORM_HINT,
+  LAYLA_PLATFORM_HINT_SHELL,
   MEMORY_GUIDANCE,
   prompt,
   skillsIndexBlock,
@@ -21,7 +22,8 @@ import {
 import { toApiMessages, type ChatMsg, type SessionState } from './sessions.ts'
 import { getMeta, skillIndexLines, bumpView, type SkillContext } from './skills.ts'
 import { ALL_TOOLS, runTool, toolDefinitions } from './tools.ts'
-import { LITE_GUIDANCE, LITE_PLATFORM_HINT, liteSkillsBlock } from './lite.ts'
+import { AGENT_TOOLS, agentSupport } from './laylaAgent.ts'
+import { LITE_GUIDANCE, LITE_PLATFORM_HINT, LITE_PLATFORM_HINT_SHELL, liteSkillsBlock } from './lite.ts'
 
 // Hermes Agent defaults to 10 and 10. Chats on a phone are short, so this port reviews twice
 // as often (and also at the end of every real conversation, see ui/useHermes.ts).
@@ -112,7 +114,7 @@ export async function buildSystemPrompt(api: Api, memory: MemoryStore, toolNames
     return [
       soul || prompt('DEFAULT_AGENT_IDENTITY'),
       LITE_GUIDANCE,
-      LITE_PLATFORM_HINT,
+      toolNames.includes('terminal') ? LITE_PLATFORM_HINT_SHELL : LITE_PLATFORM_HINT,
       toolNames.includes('skill_view') ? liteSkillsBlock(await skillIndexLines(api)) : '',
       memory.formatForSystemPrompt('memory') ?? '',
       memory.formatForSystemPrompt('user') ?? '',
@@ -129,7 +131,7 @@ export async function buildSystemPrompt(api: Api, memory: MemoryStore, toolNames
   ]
     .filter(Boolean)
     .join(' ')
-  const stable = [soul || prompt('DEFAULT_AGENT_IDENTITY'), HERMES_AGENT_HELP_GUIDANCE, toolGuidance, LAYLA_PLATFORM_HINT]
+  const stable = [soul || prompt('DEFAULT_AGENT_IDENTITY'), HERMES_AGENT_HELP_GUIDANCE, toolGuidance, toolNames.includes('terminal') ? LAYLA_PLATFORM_HINT_SHELL : LAYLA_PLATFORM_HINT]
   const volatile = [
     toolNames.includes('skill_view') ? skillsIndexBlock(await skillIndexLines(api)) : '',
     memory.formatForSystemPrompt('memory') ?? '',
@@ -196,7 +198,7 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
     state,
     sessionId,
     startedAt,
-    toolNames = ALL_TOOLS,
+    toolNames: requestedTools = ALL_TOOLS,
     skillContext = { origin: 'foreground' },
     signal,
     onProgress,
@@ -209,6 +211,8 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
     lite = DEFAULTS.lite,
     onFirstToken,
   } = opts
+  // Shell and web search need a Layla that can run agents for mini-apps.
+  const toolNames = (await agentSupport(api)) === 'unsupported' ? requestedTools.filter((n) => !AGENT_TOOLS.includes(n)) : requestedTools
   const turnStarted = Date.now()
   let firstTokenSeen = false
 
@@ -325,6 +329,7 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
         sessionId,
         skills: skillContext,
         allowed: toolNames,
+        signal,
       })
       // tool_executor: using a learning tool resets its nudge counter.
       if (outcome.success && call.function.name === 'memory') state.turnsSinceMemory = 0

@@ -17,6 +17,8 @@ Lo mismo que el Hermes Agent original, con las partes que tienen sentido en un t
 | `session_search`, `todo_list`, `cronjob_manage`, `/nombre-de-skill` | ✅ (`sessions.ts`, `cron.ts`, `agent.ts`) |
 | Personalidad (`SOUL.md`) | ✅ editable en la pestaña Estado |
 | `execute_code` (Python) | ✅ en **JavaScript**, en un worker aislado con `fetch` (`src/hermes/code.ts`) |
+| `terminal` | ✅ Bash real de Layla (`python3` = Lython, `node` = QuickJS) mediante un agente de Layla (`run_agent`, Layla ≥ 8.0.0-alpha1; Layla pide confirmación) (`src/hermes/laylaAgent.ts`) |
+| `web_search` | ✅ DuckDuckGo a través de un agente de Layla |
 | Scripts de skills (`scripts/`) | ✅ `skill_run_script`: Hermes guarda su propio código en sus skills y lo reutiliza |
 | Skills Hub (instalar skills desde GitHub) | ✅ `skills_install` y la pestaña Skills; se actualizan solas salvo que Hermes las haya mejorado (`src/hermes/hub.ts`) |
 | `web_extract` | ✅ (algunas webs bloquean a las apps por CORS) |

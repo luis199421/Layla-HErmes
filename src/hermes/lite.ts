@@ -21,6 +21,12 @@ export function liteSkillsBlock(indexLines: string[]): string {
   return `## Skills (load the relevant one with skill_view before the task)\n<available_skills>\n${indexLines.join('\n')}\n</available_skills>`
 }
 
+export const LITE_PLATFORM_HINT_SHELL =
+  "You run inside the Layla app on the user's phone. terminal runs Bash in Layla (python3 = Python 3 stdlib, node = " +
+  'QuickJS); web_search searches the web. The user confirms each run, so do a whole step in one command. When asked ' +
+  "for a program, write it to a file (cat > x.py <<'EOF' ... EOF), run it if it ends by itself, fix errors, then show " +
+  'the code in a fenced code block. No input(), graphics or endless loops. Keep replies short: they are read on a phone.'
+
 /** One-line tool descriptions; parameter descriptions are dropped (types and enums stay). */
 export const LITE_TOOL_DESCRIPTIONS: Record<string, string> = {
   memory:
@@ -34,6 +40,8 @@ export const LITE_TOOL_DESCRIPTIONS: Record<string, string> = {
   execute_code:
     'Run a short JavaScript snippet for your own calculation or API call; return the result. Never for programs the user asked you to write.',
   web_extract: 'Read web pages as text: {urls: [...]}.',
+  terminal: 'Run a Bash command in Layla (python3, node, files): {command}. Returns its output.',
+  web_search: 'Search the web: {query}.',
   session_search: 'Search past conversations: {query}, or read one with {session_id}.',
   todo_list: 'Task list for multi-step work: {todos: [{id, content, status}], merge}.',
   cronjob_manage:

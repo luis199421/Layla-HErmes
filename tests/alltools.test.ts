@@ -7,10 +7,14 @@ import { createSession, saveSession } from '../src/hermes/sessions.ts'
 import { ALL_TOOLS } from '../src/hermes/tools.ts'
 import { listJobs } from '../src/hermes/cron.ts'
 import { makeFakeApi } from './fakeApi.ts'
+import { setAgentTransport } from '../src/hermes/laylaAgent.ts'
 
 const SKILL = (name: string) => `---\nname: ${name}\ndescription: Use when testing ${name}.\n---\n\n1. Step one.\n`
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  setAgentTransport(null)
+})
 
 describe('every tool through the agent loop', () => {
   it('runs all of them successfully', async () => {
@@ -22,6 +26,17 @@ describe('every tool through the agent loop', () => {
       if (url.includes('raw.githubusercontent.com/acme/skills/main/hub/SKILL.md')) return ok(SKILL('hub'))
       if (url.startsWith('https://example.com')) return ok('<html><title>Ej</title><p>Hola</p></html>', 'text/html')
       return { ok: false, status: 404, headers: new Headers(), json: async () => ({}), text: async () => '' }
+    })
+
+    // A Layla that runs agents: the shell echoes the command, the search returns one result.
+    const listeners = new Set<(e: { event: string; id?: string; data?: Record<string, unknown> | null }) => void>()
+    setAgentTransport({
+      subscribe: (l) => (listeners.add(l), () => listeners.delete(l)),
+      post: (m) => {
+        const params = (m.data as { params: Record<string, string> }).params
+        const output = params.command ? `ran: ${params.command}` : `result for ${params.query}`
+        setTimeout(() => listeners.forEach((l) => l({ event: 'on_run_agent_response', id: m.id as string, data: { output, error: null } })), 1)
+      },
     })
 
     let jobId = ''
@@ -40,6 +55,8 @@ describe('every tool through the agent loop', () => {
       ['skill_run_script', () => ({ name: 'demo', file_path: 'scripts/sum.js', input: { a: 2, b: 3 } })],
       ['execute_code', () => ({ code: 'console.log("hi"); return Math.max(...input)', input: [3, 9, 4] })],
       ['web_extract', () => ({ urls: ['https://example.com/page'] })],
+      ['terminal', () => ({ command: "python3 -c 'print(2 + 2)'" })],
+      ['web_search', () => ({ query: 'Hermes Agent' })],
       ['skills_install', () => ({ url: 'https://github.com/acme/skills', dry_run: true })],
       ['skills_install', () => ({ url: 'https://github.com/acme/skills' })],
       ['session_search', () => ({ query: 'perro' })],
