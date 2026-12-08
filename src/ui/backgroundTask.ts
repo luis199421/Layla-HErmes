@@ -8,6 +8,7 @@
 // while Hermes is open.
 import taskCore from '../../dist/task/task-core.js?raw'
 import { buildTaskJs, taskJsVersion } from '../../scripts/task-loader.mjs'
+import { REPO, TASK_SOURCES } from '../hermes/repo.ts'
 import { getSetting, setSetting, type Api } from '../hermes/db.ts'
 import { APP_VERSION, compareVersions } from '../hermes/updates.ts'
 
@@ -30,7 +31,7 @@ export async function ensureBackgroundTask(api: Api): Promise<TaskInstallState> 
     const existing = decodeDataUri((await api.utils.readFile('task.js').catch(() => null))?.content_base64 ?? null)
     const installed = taskJsVersion(existing)
     if (!installed || compareVersions(APP_VERSION, installed) > 0) {
-      const text = buildTaskJs(taskCore, APP_VERSION)
+      const text = buildTaskJs(taskCore, APP_VERSION, TASK_SOURCES, REPO.source)
       const result = await api.utils.saveFile('task.js', new TextEncoder().encode(text), false)
       if (!result.success) throw new Error(result.message ?? 'saveFile failed')
     }

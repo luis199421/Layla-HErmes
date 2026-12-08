@@ -7,18 +7,12 @@
 import { getSetting, setSetting, type Api } from './db.ts'
 import { timeoutSignal } from './timeout.ts'
 import { APP_VERSION, SITE_URL, compareVersions } from './updates.ts'
+import { REPO } from './repo.ts'
 
 /** Where builds are published: GitHub Pages first, then the repository's downloads/ folder. */
 export const BUILD_SOURCES = [
-  { version: `${SITE_URL}version.json`, html: `${SITE_URL}hermes.html` },
-  {
-    version: 'https://raw.githubusercontent.com/luis199421/Layla-HErmes/main/downloads/version.json',
-    html: 'https://raw.githubusercontent.com/luis199421/Layla-HErmes/main/downloads/hermes.html',
-  },
-  {
-    version: 'https://raw.githubusercontent.com/luis199421/Layla-HErmes/claude/lucid-sagan-gbo0l3/downloads/version.json',
-    html: 'https://raw.githubusercontent.com/luis199421/Layla-HErmes/claude/lucid-sagan-gbo0l3/downloads/hermes.html',
-  },
+  ...(SITE_URL ? [{ version: `${SITE_URL}version.json`, html: `${SITE_URL}hermes.html` }] : []),
+  ...REPO.rawBases.map((base) => ({ version: `${base}version.json`, html: `${base}hermes.html` })),
 ]
 
 export interface StoredBuild {

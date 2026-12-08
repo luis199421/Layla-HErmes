@@ -7,6 +7,7 @@
 // database and the background task does it on its next run: syncing prompts from the
 // official Hermes Agent repository, downloading the newest Hermes build, installing skills.
 import { exec, getSetting, logActivity, setSetting, sql, type Api } from './db.ts'
+import { REPO } from './repo.ts'
 import { timeoutSignal } from './timeout.ts'
 
 export type NetJobKind = 'upstream_sync' | 'skills_install' | 'app_update'
@@ -82,7 +83,7 @@ export interface NetCheck {
 const CHECKS = [
   { name: 'GitHub API', url: 'https://api.github.com/repos/NousResearch/hermes-agent' },
   { name: 'GitHub raw', url: 'https://raw.githubusercontent.com/NousResearch/hermes-agent/main/README.md' },
-  { name: 'GitHub Pages', url: 'https://luis199421.github.io/Layla-HErmes/version.json' },
+  ...(REPO.site ? [{ name: 'GitHub Pages', url: `${REPO.site}version.json` }] : []),
   { name: 'Hugging Face', url: 'https://huggingface.co/api/models?author=NousResearch&limit=1' },
 ]
 

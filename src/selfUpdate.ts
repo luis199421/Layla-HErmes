@@ -6,14 +6,12 @@
 // newest cached build is used. The index.url install (GitHub Pages) is always current and
 // skips all of this.
 import { APP_VERSION, SITE_URL, compareVersions } from './hermes/updates.ts'
+import { REPO } from './hermes/repo.ts'
 import { timeoutSignal } from './hermes/timeout.ts'
 import { LaylaSDK } from '@layla-network/sdk'
 import { storeBuild, storedBuild } from './hermes/appBuild.ts'
 
-const SOURCES = [
-  'https://raw.githubusercontent.com/luis199421/Layla-HErmes/main/downloads/',
-  'https://raw.githubusercontent.com/luis199421/Layla-HErmes/claude/lucid-sagan-gbo0l3/downloads/',
-]
+const SOURCES = REPO.rawBases
 const CACHE_KEY = 'hermes.build'
 
 interface Build {
@@ -84,7 +82,7 @@ export async function applyBuild(build: Build): Promise<boolean> {
 
 /** Runs before the app mounts. Returns true when the page was replaced by a newer build. */
 export async function bootSelfUpdate(): Promise<boolean> {
-  if (window.__hermesSelfUpdated || location.href.startsWith(SITE_URL) || /[?&]noupdate\b/.test(location.search)) return false
+  if (window.__hermesSelfUpdated || (!!SITE_URL && location.href.startsWith(SITE_URL)) || /[?&]noupdate\b/.test(location.search)) return false
   try {
     const build = await findNewerBuild()
     if (build && (await applyBuild(build))) return true

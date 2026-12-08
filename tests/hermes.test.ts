@@ -24,20 +24,20 @@ describe('memory (memory_tool_store port)', () => {
   it('adds, patches and removes in one atomic batch and freezes the prompt snapshot', async () => {
     const { api } = await setup()
     const store = await new MemoryStore(api).load()
-    expect((await memoryTool(store, { target: 'user', operations: [{ action: 'add', content: 'Name is Luis' }] })).success).toBe(true)
+    expect((await memoryTool(store, { target: 'user', operations: [{ action: 'add', content: 'Name is Alex' }] })).success).toBe(true)
     expect(store.formatForSystemPrompt('user')).toBeNull() // frozen at load time
     const r = await memoryTool(store, {
       target: 'user',
       operations: [
-        { action: 'patch', old_text: 'Luis', content: 'Luis Angel' },
-        { action: 'add', content: 'Uses a OnePlus Ace 6T' },
+        { action: 'patch', old_text: 'Alex', content: 'Alex Rivera' },
+        { action: 'add', content: 'Uses a Pixel 9' },
       ],
     })
     expect(r.success).toBe(true)
     const reloaded = await new MemoryStore(api).load()
-    expect(reloaded.getEntries('user')).toEqual(['Name is Luis Angel', 'Uses a OnePlus Ace 6T'])
+    expect(reloaded.getEntries('user')).toEqual(['Name is Alex Rivera', 'Uses a Pixel 9'])
     expect(reloaded.formatForSystemPrompt('user')).toContain('USER PROFILE (who the user is)')
-    expect(await readFile(api, 'memories/USER.md')).toBe('Name is Luis Angel\n§\nUses a OnePlus Ace 6T')
+    expect(await readFile(api, 'memories/USER.md')).toBe('Name is Alex Rivera\n§\nUses a Pixel 9')
   })
 
   it('rejects an over-budget add with current entries, and a bad op applies nothing', async () => {
@@ -139,7 +139,7 @@ describe('agent loop', () => {
     const { api } = await setup()
     await skillManage(api, { operations: [{ action: 'create', name: 'meal-plan', content: SKILL('meal-plan') }] }, { origin: 'foreground' })
     const pre = await new MemoryStore(api).load()
-    await pre.add('user', 'Name is Luis')
+    await pre.add('user', 'Name is Alex')
     const memory = await new MemoryStore(api).load()
     const system = await buildSystemPrompt(api, memory, ['memory', 'skill_view', 'skill_manage', 'session_search'], Date.now())
     expect(system.startsWith('You are Hermes Agent, built by Nous Research.')).toBe(true)

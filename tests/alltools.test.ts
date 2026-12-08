@@ -41,9 +41,9 @@ describe('every tool through the agent loop', () => {
 
     let jobId = ''
     const plan: [string, () => Record<string, unknown>][] = [
-      ['memory', () => ({ target: 'user', operations: [{ action: 'add', content: 'Name is Luis' }] })],
-      ['memory', () => ({ target: 'user', operations: [{ action: 'patch', old_text: 'Luis', content: 'Luis Angel' }] })],
-      ['memory', () => ({ target: 'memory', operations: [{ action: 'add', content: 'Phone is a OnePlus Ace 6T' }] })],
+      ['memory', () => ({ target: 'user', operations: [{ action: 'add', content: 'Name is Alex' }] })],
+      ['memory', () => ({ target: 'user', operations: [{ action: 'patch', old_text: 'Alex', content: 'Alex Rivera' }] })],
+      ['memory', () => ({ target: 'memory', operations: [{ action: 'add', content: 'Phone is a Pixel 9' }] })],
       ['skill_manage', () => ({ operations: [{ action: 'create', name: 'demo', content: SKILL('demo') }] })],
       ['skills_list', () => ({})],
       ['skill_view', () => ({ name: 'demo' })],
@@ -117,8 +117,8 @@ describe('every tool through the agent loop', () => {
 
     // and the effects are real
     const mem = await new MemoryStore(api).load()
-    expect(mem.getEntries('user')).toEqual(['Name is Luis Angel'])
-    expect(mem.getEntries('memory')).toEqual(['Phone is a OnePlus Ace 6T'])
+    expect(mem.getEntries('user')).toEqual(['Name is Alex Rivera'])
+    expect(mem.getEntries('memory')).toEqual(['Phone is a Pixel 9'])
     expect(await readFile(api, 'skills/demo/SKILL.md')).toContain('2. Step two.')
     expect(await readFile(api, 'skills/demo/references/notes.md')).toBeNull()
     expect(results.find((r) => r.tool === 'skill_run_script')!.data.result).toBe(5)

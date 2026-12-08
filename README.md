@@ -62,7 +62,7 @@ Una mini-app no puede descargar ni cargar modelos: eso se hace en Layla. Lo que 
 0. **La versión HTML** (`downloads/hermes.html`): al abrirse consulta `downloads/version.json` en GitHub; si hay
    una versión más nueva la descarga, la guarda para usarla sin conexión y se reemplaza a sí misma.
 1. **La app**: la instalación "auto-update" es un mini-app `index.url` que apunta a
-   `https://luis199421.github.io/Layla-HErmes/`. Cada vez que abres Hermes, Layla carga la última versión.
+   `https://<tu-usuario>.github.io/<repositorio>/`. Cada vez que abres Hermes, Layla carga la última versión.
 2. **La tarea en segundo plano** (`task.js`): antes de cada ejecución descarga `task-core.js`
    de ese mismo sitio; sin internet usa la copia incluida.
 3. **Hermes original, desde la app**: una vez al día (y con **Estado → Actualizar desde GitHub**) la app consulta
@@ -76,7 +76,7 @@ Una mini-app no puede descargar ni cargar modelos: eso se hace en Layla. Lo que 
 
 ## Instalar en Layla
 
-1. En el teléfono abre `https://luis199421.github.io/Layla-HErmes/hermes-auto-update.zip` y descárgalo
+1. En el teléfono abre `https://<tu-usuario>.github.io/<repositorio>/hermes-auto-update.zip` y descárgalo
    (o `hermes-offline.zip` si quieres una copia que no dependa de internet).
 2. En Layla: **Explorar apps → Importar** y elige el zip.
 3. En el **Task Manager** de Layla, activa la tarea de Hermes (revisa lo aprendido, ejecuta las

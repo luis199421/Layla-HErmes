@@ -88,7 +88,7 @@ export function StatusView(props: {
   const [waitMin, setWaitMin] = useState(String(DEFAULTS.firstTokenTimeoutMs / 60_000))
   const [firstTokenMs, setFirstTokenMs] = useState<number | null>(null)
   const model = recommendedModel((navigator as Navigator & { deviceMemory?: number }).deviceMemory)
-  const isAutoUpdate = typeof location !== 'undefined' && location.href.startsWith(SITE_URL)
+  const isAutoUpdate = typeof location !== 'undefined' && (!!SITE_URL && location.href.startsWith(SITE_URL))
 
   const load = useCallback(async () => {
     setActivity(await recentActivity(api))

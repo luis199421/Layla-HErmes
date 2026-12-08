@@ -1,13 +1,8 @@
 // Builds task.js: the bundled background-task code plus a loader that first tries the newest
-// published copy (GitHub Pages, then the repository's downloads/ folder) and falls back to
-// the bundled one. Shared by scripts/package.mjs (zips) and the app, which installs task.js
+// published copy (GitHub Pages, then the repository's downloads/ folder; see repo-urls.mjs)
+// and falls back to the bundled one. Shared by scripts/package.mjs (zips) and the app, which installs task.js
 // into its own folder when it was imported as a single HTML file.
 
-export const TASK_SOURCES = [
-  'https://luis199421.github.io/Layla-HErmes/task-core.js',
-  'https://raw.githubusercontent.com/luis199421/Layla-HErmes/main/downloads/task-core.js',
-  'https://raw.githubusercontent.com/luis199421/Layla-HErmes/claude/lucid-sagan-gbo0l3/downloads/task-core.js',
-]
 
 const LOADER = `
 // Self-updating loader: run the newest published task code, else the bundled copy above.
@@ -49,13 +44,13 @@ const LOADER = `
 `
 
 /** The first line carries the version so the app can tell whether an installed task.js is current. */
-export function buildTaskJs(core, version) {
+export function buildTaskJs(core, version, sources, sourceUrl = '') {
   return (
     `// Hermes Agent for Layla ${version} — background task.\n` +
-    `// Ported from NousResearch/hermes-agent (MIT). Source: https://github.com/luis199421/Layla-HErmes\n` +
+    `// Ported from NousResearch/hermes-agent (MIT).${sourceUrl ? ` Source: ${sourceUrl}` : ''}\n` +
     core.trim() +
     '\n' +
-    LOADER.replace('__SOURCES__', JSON.stringify(TASK_SOURCES))
+    LOADER.replace('__SOURCES__', JSON.stringify(sources))
   )
 }
 

@@ -10,17 +10,17 @@
 // This module covers what is left: telling the user when an offline install is behind, and
 // when Nous Research publishes a new Hermes model that could replace the one in Layla.
 import pkg from '../../package.json'
+import { REPO } from './repo.ts'
 import { getSetting, logActivity, sql, exec, setSetting, type Api } from './db.ts'
 import { notifyText } from './notifyText.ts'
 import { timeoutSignal } from './timeout.ts'
 
 export const APP_VERSION: string = pkg.version
-export const SITE_URL = 'https://luis199421.github.io/Layla-HErmes/'
+export const SITE_URL = REPO.site
 /** Where published builds announce their version (GitHub Pages, then the repo's downloads/ folder). */
 export const VERSION_SOURCES = [
-  `${SITE_URL}version.json`,
-  'https://raw.githubusercontent.com/luis199421/Layla-HErmes/main/downloads/version.json',
-  'https://raw.githubusercontent.com/luis199421/Layla-HErmes/claude/lucid-sagan-gbo0l3/downloads/version.json',
+  ...(SITE_URL ? [`${SITE_URL}version.json`] : []),
+  ...REPO.rawBases.map((base) => `${base}version.json`),
 ]
 
 export function compareVersions(a: string, b: string): number {

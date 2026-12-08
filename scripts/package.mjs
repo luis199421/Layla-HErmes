@@ -1,6 +1,6 @@
 // Packages the built app into Layla mini-app zips and the GitHub Pages site.
 //
-//   dist/site/                     -> published to https://luis199421.github.io/Layla-HErmes/
+//   dist/site/                     -> published to the repository's GitHub Pages site
 //     index.html                   the app (the auto-update install loads this URL)
 //     task-core.js                 newest background-task code (task.js downloads it each run)
 //     version.json                 what update checks compare against
@@ -12,16 +12,19 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { buildTaskJs } from './task-loader.mjs'
+import { buildRepoUrls } from './repo.mjs'
+import { taskSources } from './repo-urls.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const upstream = JSON.parse(readFileSync(join(root, 'src/hermes/upstream.json'), 'utf8'))
-const SITE_URL = 'https://luis199421.github.io/Layla-HErmes/'
+const urls = buildRepoUrls()
+const SITE_URL = urls.site
 
 const appHtml = readFileSync(join(root, 'dist/app/index.html'), 'utf8')
 const taskCore = readFileSync(join(root, 'dist/task/task-core.js'), 'utf8')
 
-const taskJs = buildTaskJs(taskCore, pkg.version)
+const taskJs = buildTaskJs(taskCore, pkg.version, taskSources(urls), urls.source)
 
 const appJson = {
   title: 'Hermes Agent',
@@ -52,7 +55,8 @@ function makeZip(name, files) {
 }
 
 const common = { 'app.json': JSON.stringify(appJson, null, 2) + '\n', 'task.js': taskJs, 'icon.png': null }
-makeZip('hermes-auto-update', { ...common, 'index.url': SITE_URL + '\n' })
+// Without a known repository there is no site to load from: only the offline zip is made.
+if (SITE_URL) makeZip('hermes-auto-update', { ...common, 'index.url': SITE_URL + '\n' })
 makeZip('hermes-offline', { ...common, 'index.html': appHtml })
 
 writeFileSync(join(site, 'index.html'), appHtml)
