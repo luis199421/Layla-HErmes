@@ -123,6 +123,12 @@
   gap: 8px;
 }
 
+/* Never squeeze messages to fit: the list scrolls. Without this, items that clip their
+   content (tool chips, code blocks) shrink to a sliver once the chat is longer than the screen. */
+.messages > * {
+  flex-shrink: 0;
+}
+
 .empty {
   margin: auto;
   text-align: center;
