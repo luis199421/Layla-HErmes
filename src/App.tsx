@@ -26,7 +26,7 @@ export default function App() {
   const hermes = useHermes()
   const t = useT()
   // Count the seconds while thinking, to show how long the model has been at it.
-  const since = hermes.status.kind === 'thinking' ? hermes.status.since : null
+  const since = hermes.status.kind === 'thinking' || hermes.status.kind === 'warming' ? hermes.status.since : null
   const [elapsed, setElapsed] = useState<{ since: number; s: number } | null>(null)
   useEffect(() => {
     if (since === null) return
@@ -55,7 +55,9 @@ export default function App() {
                     ? t('status.cronRunning', { name: hermes.status.name })
                     : hermes.status.kind === 'recovering'
                       ? t('status.recovering')
-                      : t('status.idle')}
+                      : hermes.status.kind === 'warming'
+                        ? t('status.warming', { s: thinkingFor })
+                        : t('status.idle')}
             </div>
           </div>
         </div>

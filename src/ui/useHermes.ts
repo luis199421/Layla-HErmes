@@ -2,7 +2,7 @@
 // background review when a nudge comes due, and cancel that review if the user types again.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LaylaAbortError, LaylaSDK } from '@layla-network/sdk'
-import { getSetting, migrate, setSetting } from '../hermes/db.ts'
+import { getSetting, logActivity, migrate, setSetting } from '../hermes/db.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
 import { ModelTimeoutError, expandSlashSkill, loadSettings, runConversation, supportsTools } from '../hermes/agent.ts'
 import { MemoryStore } from '../hermes/memory.ts'
@@ -13,6 +13,8 @@ import { dueJobs } from '../hermes/cron.ts'
 import { runCronJob } from '../hermes/cronRunner.ts'
 import { ensureBackgroundTask } from './backgroundTask.ts'
 import { applyEngineChoice, recoverModel } from '../hermes/model.ts'
+import { preloadEnabled, preloadModel } from '../hermes/warmup.ts'
+import { autoTune } from '../hermes/tuning.ts'
 import { loadUpstreamOverride, syncUpstream } from '../hermes/upstreamSync.ts'
 import { isFetchBlocked, noteFetchBlocked, pageOrigin, queueNetJob } from '../hermes/net.ts'
 import type { Session as HermesSession } from '../hermes/sessions.ts'
@@ -26,6 +28,7 @@ export type Status =
   | { kind: 'reviewing'; label: Key }
   | { kind: 'cron'; name: string }
   | { kind: 'recovering' }
+  | { kind: 'warming'; since: number }
   | { kind: 'noModel'; error?: string; tried: string[] }
   | { kind: 'slowModel'; seconds: number }
   | { kind: 'error'; message: string }
@@ -40,6 +43,7 @@ export function useHermes() {
   const turnAbort = useRef<AbortController | null>(null)
   const reviewAbort = useRef<AbortController | null>(null)
   const cronAbort = useRef<AbortController | null>(null)
+  const warmAbort = useRef<AbortController | null>(null)
   const [ready, setReady] = useState(false)
   const sessionRef = useRef<Session | null>(null)
   // Initialise once: a second run (React StrictMode, a remount) would load a stale copy of
@@ -52,6 +56,33 @@ export function useHermes() {
     sessionRef.current = s
     setSession({ ...s })
     setDraft([])
+  }, [])
+
+  /** Loads the model in the background; a message from the user cancels it. */
+  const warmUp = useCallback(async (s: Session, withTools: boolean) => {
+    const controller = new AbortController()
+    warmAbort.current = controller
+    setStatus({ kind: 'warming', since: Date.now() })
+    try {
+      const memory = memoryRef.current ?? (await new MemoryStore(layla).load())
+      let result = await preloadModel({ api: layla, memory, startedAt: s.created_at, toolNames: withTools ? undefined : [], signal: controller.signal })
+      if (!result.ok && !result.timedOut && !controller.signal.aborted) {
+        // Nothing answered: look for an engine that works, as a failed turn would.
+        const recovery = await recoverModel(layla)
+        if (recovery.recovered && !controller.signal.aborted) {
+          result = await preloadModel({ api: layla, memory, startedAt: s.created_at, toolNames: withTools ? undefined : [], signal: controller.signal })
+        } else if (!controller.signal.aborted) {
+          setStatus({ kind: 'noModel', error: recovery.error ?? result.error, tried: recovery.tried })
+          return
+        }
+      }
+      if (result.ok) await logActivity(layla, 'model', `Model loaded in ${Math.round(result.ms / 1000)} s.`)
+    } catch (error) {
+      console.warn('Model preload failed:', error)
+    } finally {
+      if (warmAbort.current === controller) warmAbort.current = null
+      setStatus((st) => (st.kind === 'warming' ? { kind: 'idle' } : st))
+    }
   }, [])
 
   useEffect(() => {
@@ -73,6 +104,8 @@ export function useHermes() {
         await openSession(s)
         setStatus({ kind: 'idle' })
         setReady(true)
+        // Load the model now (and cache Hermes' prompt in Layla) so the first reply comes sooner.
+        if (supportsTools(ctx.app_version) && (await preloadEnabled(layla))) void warmUp(s, supportsTools(ctx.app_version))
         // Single-file install: give Layla a task.js so cron jobs also run while Hermes is closed.
         void ensureBackgroundTask(layla)
         // Remember how this copy was installed: the background task downloads new builds for file installs.
@@ -97,7 +130,7 @@ export function useHermes() {
         setStatus({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
       }
     })()
-  }, [openSession])
+  }, [openSession, warmUp])
 
   const persist = useCallback(async (s: Session) => {
     await saveSession(layla, s)
@@ -178,7 +211,10 @@ export function useHermes() {
             },
             onFirstToken: (ms) => {
               void setSetting(layla, 'model.first_token_ms', String(ms))
-              if (ms > 90_000 && !settings.lite) void enableLite(Math.round(ms / 1000))
+              // Speed profile: lighter prompt and shorter history for slow models, fuller for fast ones.
+              void autoTune(layla, ms).then((profile) => {
+                if (profile?.lite && !settings.lite) s.messages.push({ role: 'assistant', hidden: true, content: t('model.liteOn', { s: Math.round(ms / 1000) }) })
+              })
             },
             ...settings,
           })
@@ -245,6 +281,7 @@ export function useHermes() {
       const s = sessionRef.current
       if (!s || !text.trim() || turnAbort.current) return
       // cancel_background_review_for_live_turn: the user's turn wins the single on-device model.
+      warmAbort.current?.abort()
       reviewAbort.current?.abort()
       cronAbort.current?.abort()
       const content = await expandSlashSkill(layla, text.trim(), s.state)
@@ -260,6 +297,7 @@ export function useHermes() {
   const retryLast = useCallback(async () => {
     const s = sessionRef.current
     if (!s || turnAbort.current) return
+    warmAbort.current?.abort()
     if (s.messages.filter((m) => !m.hidden).at(-1)?.role !== 'user') {
       setStatus({ kind: 'idle' })
       return

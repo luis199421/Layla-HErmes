@@ -190,6 +190,11 @@ export interface TurnResult {
   toolCalls: number
 }
 
+/** Shell and web search need a Layla that can run agents for mini-apps. */
+export async function usableTools(api: Api, requested: string[] = ALL_TOOLS): Promise<string[]> {
+  return (await agentSupport(api)) === 'unsupported' ? requested.filter((n) => !AGENT_TOOLS.includes(n)) : requested
+}
+
 export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
   const {
     api,
@@ -211,8 +216,7 @@ export async function runConversation(opts: TurnOptions): Promise<TurnResult> {
     lite = DEFAULTS.lite,
     onFirstToken,
   } = opts
-  // Shell and web search need a Layla that can run agents for mini-apps.
-  const toolNames = (await agentSupport(api)) === 'unsupported' ? requestedTools.filter((n) => !AGENT_TOOLS.includes(n)) : requestedTools
+  const toolNames = await usableTools(api, requestedTools)
   const turnStarted = Date.now()
   let firstTokenSeen = false
 

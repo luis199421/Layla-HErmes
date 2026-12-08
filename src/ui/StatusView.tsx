@@ -13,6 +13,7 @@ import { APP_VERSION, SITE_URL, checkModelReleases, compareVersions } from '../h
 import { applyBuild, findNewerBuild } from '../selfUpdate.ts'
 import { updateInstalledSkills } from '../hermes/hub.ts'
 import { AgentsCard } from './AgentsCard.tsx'
+import { TuningCard } from './TuningCard.tsx'
 import { LANGUAGES, resolveLang, setLang, t as translate, useT, type Lang } from '../i18n.ts'
 
 const ACTIVITY_ICON: Record<string, string> = {
@@ -259,6 +260,8 @@ export function StatusView(props: {
             onChange={async (e) => {
               setLite(e.target.checked)
               await setSetting(api, 'agent.lite', e.target.checked ? 'true' : 'false')
+              // A manual choice wins over the automatic speed profile.
+              await setSetting(api, 'agent.auto_tune', 'false')
             }}
           />
           <span>
@@ -279,6 +282,7 @@ export function StatusView(props: {
                 const minutes = Math.min(60, Math.max(1, Number(waitMin) || DEFAULTS.firstTokenTimeoutMs / 60_000))
                 setWaitMin(String(minutes))
                 await setSetting(api, 'agent.first_token_timeout_ms', String(minutes * 60_000))
+                await setSetting(api, 'agent.auto_tune', 'false')
               }}
             />{' '}
             {t('model.minutes')}
@@ -304,6 +308,8 @@ export function StatusView(props: {
           {t('model.download', { name: MOE_FALLBACK.name })}
         </button>
       </section>
+
+      <TuningCard api={api} engine={engineChoice} />
 
       <AgentsCard api={api} />
 
